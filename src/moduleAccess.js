@@ -4,6 +4,7 @@ export const APP_DOMAINS=[
   ['extra-time','Transfers','Request, dispatch and receive transfers'],
   ['summary','Daily Summary','Sales, expenses and daily closing'],
   ['cigarettes','Cigarettes','Cigarette orders, purchases, POS sales and daily stock check'],
+  ['stock','Stock','Record daily and monthly stock counts'],
   ['delta','Delta','Compare café stock counts']
 ];
 export function roleModuleAccess(role='Staff',accessClass='STAFF'){
