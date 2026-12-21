@@ -59,3 +59,21 @@ export function salaryPayDate(periodEnd) {
   date.setUTCDate(date.getUTCDate()+10);
   return date.toISOString().slice(0,10);
 }
+
+/** Start after the last paid period, without repeating any paid day. */
+export function nextSalaryStart(paid) {
+  if(!paid?.period_end||!/^\d{4}-\d{2}-\d{2}$/.test(paid.period_end))return null;
+  const d=new Date(paid.period_end+'T00:00:00Z');
+  if(Number.isNaN(d.getTime())||d.toISOString().slice(0,10)!==paid.period_end)return null;
+  d.setUTCDate(d.getUTCDate()+1);
+  return d.toISOString().slice(0,10);
+}
+
+/** New periods prefer the preceding paid cycle over the employment joining date. */
+export function payrollPeriodDefaults(month,joiningDate,paidBefore) {
+  const next=nextSalaryStart(paidBefore);
+  const anchor=paidBefore?.period_start||joiningDate;
+  const start=next?.slice(0,7)===month?next:salaryStartForMonth(month,anchor);
+  const end=salaryPeriodEnd(start,anchor);
+  return {start,end,payDate:salaryPayDate(end),anchor};
+}

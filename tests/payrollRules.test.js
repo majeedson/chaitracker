@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {salaryStartForMonth,salaryPeriodEnd,latePenaltyFromHours,chargeableLateHours,latePenalty,holidayDutyDays,balanceAttendance,payrollAbsenceDeduction,salaryPayDate} from '../src/payrollRules.js';
+import {salaryStartForMonth,salaryPeriodEnd,latePenaltyFromHours,chargeableLateHours,latePenalty,holidayDutyDays,balanceAttendance,payrollAbsenceDeduction,salaryPayDate,nextSalaryStart,payrollPeriodDefaults} from '../src/payrollRules.js';
 
 test('late tiers use the stated inclusive boundaries',()=>{
   for(const [minutes,hours] of [[0,0],[15,0],[16,.5],[30,.5],[31,1],[60,1],[61,2],[120,2],[121,3],[180,3],[181,4]]){
@@ -45,4 +45,12 @@ test('approved payday is ten calendar days after period end',()=>{
   assert.equal(salaryPayDate('2026-10-09'),'2026-10-19');
   assert.equal(salaryPayDate('2028-02-29'),'2028-03-10');
   assert.throws(()=>salaryPayDate('2026-02-30'),/Invalid salary period end/);
+});
+
+test('paid payroll period determines the next salary dates, including month rollover',()=>{
+ const prior={period_start:'2026-11-07',period_end:'2026-12-06'};
+ assert.equal(nextSalaryStart(prior),'2026-12-07');
+ assert.deepEqual(payrollPeriodDefaults('2026-12','2025-01-31',prior),{start:'2026-12-07',end:'2027-01-06',payDate:'2027-01-16',anchor:'2026-11-07'});
+ assert.equal(nextSalaryStart({period_end:'2026-12-31'}),'2027-01-01');
+ assert.equal(payrollPeriodDefaults('2026-12','2025-01-31',null).start,'2026-12-31');
 });

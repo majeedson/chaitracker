@@ -18,6 +18,11 @@ test('scope migration chain compiles and rejects unassigned cafe RPCs, media and
    insert into daily_summaries(id,outlet_id,business_date) values('A',1,'2026-12-01'),('B',2,'2026-12-01');
    insert into attendance(id,staff_id,outlet_id,attendance_date,photo_url) values(1,10,1,'2026-12-01','one.jpg'),(2,20,2,'2026-12-01','two.jpg');
    insert into inventory_entries(id,outlet_id) values('one',1),('two',2);
+   insert into salary_records(id,staff_id,outlet_id,period_start,period_end,pay_date,payroll_status,basic_salary,payroll_details) values
+    ('PAID-NOV',10,1,'2026-11-01','2026-11-30','2026-12-10','PAID',18500,'{}'),
+    ('SUPERSEDED',10,1,'2026-12-01','2026-12-10','2026-12-11','PAID',99999,'{"salary_sheet_import":{"superseded":true}}'),
+    ('DRAFT-DEC',10,1,'2026-12-01','2026-12-31','2027-01-10','DRAFT',19000,'{}'),
+    ('OTHER',20,2,'2026-11-01','2026-11-30','2026-12-10','PAID',25000,'{}');
    insert into storage.objects(id,bucket_id,name) values('${staff1}','attendance-photos','one.jpg'),('${staff2}','attendance-photos','two.jpg');
    alter table public.inventory_entries enable row level security; grant select on public.inventory_entries to authenticated;
    create policy fixture_all on public.inventory_entries for select to authenticated using(true);
@@ -28,7 +33,7 @@ test('scope migration chain compiles and rejects unassigned cafe RPCs, media and
   for(const p of [
    '20261221180000_admin_outlet_scope_drafts.sql','20261221190000_admin_outlet_rls_foundation.sql',
    '20261221200000_admin_outlet_rpc_guards.sql','20261221210000_admin_outlet_storage_scope.sql',
-   '20261221220000_admin_outlet_scope_activation.sql'
+   '20261221220000_admin_outlet_scope_activation.sql','20261221235900_payroll_last_paid_defaults_b153.sql'
   ])await db.exec(await load('../supabase/migrations/'+p));
   await db.exec('set role authenticated');
   const actor=id=>db.query("select set_config('request.jwt.claim.sub',$1,false)",[id]);
@@ -37,6 +42,11 @@ test('scope migration chain compiles and rejects unassigned cafe RPCs, media and
   assert.deepEqual((await db.query('select public.get_my_admin_outlet_scope() scope')).rows[0].scope,{restricted:true,outlet_ids:[1]});
   assert.deepEqual((await db.query('select id from inventory_entries order by id')).rows,[{id:'one'}]);
   assert.deepEqual((await db.query('select name from storage.objects order by name')).rows,[{name:'one.jpg'}]);
+  const context=(await db.query("select private.salary_payroll_context(10,'2026-12-01') context")).rows[0].context;
+  assert.equal(context.current.id,'DRAFT-DEC');
+  assert.equal(context.last_paid.id,'PAID-NOV');
+  assert.equal(context.paid_before.basic_salary,18500);
+  await assert.rejects(db.query("select private.salary_payroll_context(20,'2026-12-01')"),/Café access denied/);
   const forbidden=[
    "select private.business_dashboard(2)",
    "select private.get_customer_credits(2,null)",

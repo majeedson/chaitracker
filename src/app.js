@@ -8,12 +8,12 @@ import { renderBusinessDashboard } from './businessDashboard.js';
 import { loadStaffAvatars,staffAvatar,bindAvatarImages,refreshStaffAvatarElements,editProfilePhoto } from './staffAvatars.js';
 import { renderExtraTime } from './extraTime.js';
 import { APP_DOMAINS,roleModuleAccess,effectiveModuleAccess,hasModuleAccess } from './moduleAccess.js';
-import { PAID_DAYS_OFF,SALARY_DAY_DIVISOR,salaryStartForMonth,salaryPeriodEnd,latePenaltyFromHours,holidayDutyDays,balanceAttendance,payrollAbsenceDeduction,salaryPayDate } from './payrollRules.js';
+import { PAID_DAYS_OFF,SALARY_DAY_DIVISOR,salaryStartForMonth,salaryPeriodEnd,latePenaltyFromHours,holidayDutyDays,balanceAttendance,payrollAbsenceDeduction,salaryPayDate,nextSalaryStart,payrollPeriodDefaults } from './payrollRules.js';
 
 import { loadSalaryTransfers } from './payrollData.js';
 import { onboardingDetailsHtml,bindProfileDocuments,renderMyProfile,deleteUserDialog } from './employeeProfiles.js';
 
-const APP_BUILD = 152;
+const APP_BUILD = 153;
 const modules = [
   ['dashboard', 'Dashboard'],
   ['credits', 'Credits'],
@@ -144,7 +144,7 @@ async function renderLogin(root, supabase) {
       <section class="login-card">
         ${reloadButton}
         <div class="login-art" aria-hidden="true"><img src="/chaitracker/login-art.svg" alt=""></div>
-        <div class="brand-lockup"><div class="brand-mark"><img src="/chaitracker/icons/favicon.svg?v=152" alt="" width="44" height="44"></div><div><div class="login-brand">CafeTracker</div><div class="login-subtitle">Your café. Your day. · Build ${APP_BUILD}</div></div></div>
+        <div class="brand-lockup"><div class="brand-mark"><img src="/chaitracker/icons/favicon.svg?v=153" alt="" width="44" height="44"></div><div><div class="login-brand">CafeTracker</div><div class="login-subtitle">Your café. Your day. · Build ${APP_BUILD}</div></div></div>
         <div id="login-picker">
           <div class="login-mode-tabs"><button type="button" class="active" data-login-mode="staff">Staff</button><button type="button" data-login-mode="admin">Admin</button></div>
           <div class="login-step" id="login-cafe-step"><label>Café</label><select id="outlet-select"><option value="">Select your café</option>${(outlets||[]).map(o=>`<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('')}</select></div>
@@ -1274,25 +1274,39 @@ async function renderOwnerSalaryProcessor(view,supabase,profile,userRow,staff,se
   const monthEl=view.querySelector('#salaryMonth'),staffEl=view.querySelector('#salaryStaff'),panel=view.querySelector('#salaryProcessor');
   if(selectedStaffId)staffEl.value=String(selectedStaffId);
   const num=(form,name)=>Number(form.elements[name]?.value||0);
-  const load=async()=>{
-    const sid=Number(staffEl.value),person=staff.find(s=>Number(s.id)===sid),selected=monthEl.value||month;
-    const startDefault=salaryStartForMonth(selected,person?.joining_date);
-    const endDefault=periodEndFor(startDefault,person?.joining_date);
+  let loadSequence=0;
+  const load=async(autoSelect=false)=>{
+    const request=++loadSequence,sid=Number(staffEl.value),person=staff.find(s=>Number(s.id)===sid);
+    let selected=monthEl.value||month;
+    if(autoSelect){selected=month;monthEl.value=month;}
     panel.innerHTML='<p class="section-help">Fetching attendance and payroll records…</p>';
-    const [estimateResult,contextResult]=await Promise.all([
-      supabase.rpc('get_salary_estimate_v2',{p_staff_id:sid,p_start:startDefault,p_end:endDefault}),
-      supabase.rpc('get_salary_payroll_context',{p_staff_id:sid,p_month_start:startDefault})
-    ]);
-    let estimate=estimateResult.data;const error=estimateResult.error,payrollContext=contextResult.data,contextError=contextResult.error;
-    if(error||contextError){panel.innerHTML='<p class="form-error">'+escapeHtml(error?.message||contextError?.message||'Could not load payroll.')+'</p>';return;}
-    const current=payrollContext?.current,prior=payrollContext?.prior;
+    let contextResult=await supabase.rpc('get_salary_payroll_context',{p_staff_id:sid,p_month_start:selected+'-01'});
+    if(request!==loadSequence)return;
+    if(contextResult.error){panel.innerHTML='<p class="form-error">'+escapeHtml(contextResult.error.message||'Could not load payroll.')+'</p>';return;}
+    const nextStart=nextSalaryStart(contextResult.data?.last_paid),nextMonth=nextStart?.slice(0,7);
+    if(autoSelect&&!contextResult.data?.current&&nextMonth&&nextMonth!==selected&&[...monthEl.options].some(o=>o.value===nextMonth)){
+      selected=nextMonth;monthEl.value=selected;
+      contextResult=await supabase.rpc('get_salary_payroll_context',{p_staff_id:sid,p_month_start:selected+'-01'});
+      if(request!==loadSequence)return;
+      if(contextResult.error){panel.innerHTML='<p class="form-error">'+escapeHtml(contextResult.error.message||'Could not load payroll.')+'</p>';return;}
+    }
+    const payrollContext=contextResult.data,current=payrollContext?.current,prior=payrollContext?.prior;
+    const paidBefore=payrollContext?.paid_before||(prior?.payroll_status==='PAID'?prior:null),lastPaid=payrollContext?.last_paid||paidBefore;
+    const defaults=payrollPeriodDefaults(selected,person?.joining_date,paidBefore);
+    const startDefault=defaults.start,endDefault=defaults.end,cycleAnchor=defaults.anchor;
+    const estimateStart=current?.payroll_details?.period_start||current?.period_start||startDefault;
+    const estimateEnd=current?.payroll_details?.period_end||current?.period_end||endDefault;
+    const estimateResult=await supabase.rpc('get_salary_estimate_v2',{p_staff_id:sid,p_start:estimateStart,p_end:estimateEnd});
+    if(request!==loadSequence)return;
+    let estimate=estimateResult.data;
+    if(estimateResult.error||!estimate){panel.innerHTML='<p class="form-error">'+escapeHtml(estimateResult.error?.message||'Could not load attendance.')+'</p>';return;}
     const saved=current?.payroll_details||{},legacyRecord=!!current&&(!!current.legacy_salary_id||Object.keys(saved).length===0),
       locked=current?.payroll_status==='PAID'||legacyRecord,
-      prev=current||prior,prevRecord=prev?`<section class="summary-section salary-last-record"><div class="summary-section-title"><span></span><h3>${current?'This period’s saved record':'Last paid record'}</h3></div><div class="salary-last-grid"><div><small>Period</small><strong>${escapeHtml(prev.period_start)} → ${escapeHtml(prev.period_end)}</strong></div><div><small>Net salary</small><strong class="positive">${money(prev.net_salary)}</strong></div><div><small>Absence · late</small><strong>${Number(prev.absent_days||0)} days · ${Number(prev.late_hours_edited||0)} hrs</strong></div><div><small>Loan remaining</small><strong>${money(prev.loan_remaining)}</strong></div></div><p class="section-help">${escapeHtml(prev.payroll_status||'FINALIZED')}${prev.saved_by_name?' · Saved by '+escapeHtml(prev.saved_by_name):''}${prev.created_at?' · '+escapeHtml(new Date(prev.created_at).toLocaleDateString('en-IN')):''}</p></section>`:'';
+      prev=lastPaid||current||prior,prevRecord=prev?`<section class="summary-section salary-last-record"><div class="summary-section-title"><span></span><h3>${prev.payroll_status==='PAID'?'Last paid payroll':'Last saved payroll'}</h3></div><div class="salary-last-grid"><div><small>Period</small><strong>${escapeHtml(prev.period_start)} → ${escapeHtml(prev.period_end)}</strong></div><div><small>Pay date</small><strong>${escapeHtml(prev.pay_date||'—')}</strong></div><div><small>Basic salary</small><strong>${money(prev.basic_salary)}</strong></div><div><small>Net salary</small><strong class="positive">${money(prev.net_salary)}</strong></div><div><small>Present · absent</small><strong>${Number(prev.present_days||0)} · ${Number(prev.absent_days||0)} days</strong></div><div><small>Late penalty</small><strong>${money(prev.late_penalty)}</strong></div><div><small>Holiday pay</small><strong>${money(prev.holiday_pay)}</strong></div><div><small>Loan remaining</small><strong>${money(prev.loan_remaining)}</strong></div></div><p class="section-help">${escapeHtml(prev.payroll_status||'FINALIZED')}${prev.saved_by_name?' · Saved by '+escapeHtml(prev.saved_by_name):''}</p></section>`:'';
     const sdate=saved.period_start||current?.period_start||startDefault,edate=saved.period_end||current?.period_end||endDefault,
-      paydate=saved.pay_date||current?.pay_date||payDateFor(sdate,person?.joining_date);
+      paydate=saved.pay_date||current?.pay_date||payDateAfter(edate);
     const periodDays=(new Date(edate+'T12:00:00')-new Date(sdate+'T12:00:00'))/86400000+1;
-    const basic=Number(saved.basic_salary??current?.basic_salary??estimate.basic_salary??person?.basic_salary??0),
+    const basic=Number(saved.basic_salary??current?.basic_salary??paidBefore?.payroll_details?.basic_salary??paidBefore?.basic_salary??estimate.basic_salary??person?.basic_salary??0),
       absent=Number(saved.absent_days??current?.absent_days??(Number(estimate.absent_days||0)+Number(estimate.leave_days||0))),
       halfDays=Number(saved.half_days??estimate.half_days??0),
       present=Number(saved.present_days??current?.present_days??(Number(estimate.present_equivalent_days||0)+halfDays/2)),
@@ -1304,7 +1318,7 @@ async function renderOwnerSalaryProcessor(view,supabase,profile,userRow,staff,se
       priorLoan=Number(saved.loan_prev_balance??current?.loan_prev_balance??(current?0:(prior?.loan_remaining??0))),
       loanRemaining=Number(saved.loan_remaining??current?.loan_remaining??Math.max(0,priorLoan-Number(saved.loan_deduct_this_month??current?.loan_deduct_this_month??estimate.loan_deduction??0))),
       baseAbsenceDed=Number(saved.absent_deduction??current?.absent_deduction??payrollAbsenceDeduction(basic,absent,periodDays)),
-      halfDayDed=Number(saved.half_day_deduction??(legacyRecord?0:estimate.half_day_deduction??0)),
+      halfDayDed=Number(saved.half_day_deduction??(legacyRecord?0:Math.round(halfDays*basic/60))),
       baseLateDed=Number(saved.late_penalty??current?.late_penalty??latePenaltyFromHours(basic,lateHours)),
       autoAbsenceDed=saved.absence_deduction_manual===true?'false':'true',
       autoLateDed=saved.late_penalty_manual===true?'false':'true',
@@ -1312,6 +1326,7 @@ async function renderOwnerSalaryProcessor(view,supabase,profile,userRow,staff,se
       extraDeductions=Array.isArray(saved.extra_deductions)?saved.extra_deductions:[];
     let transferRows=[],transferError='';
     try{transferRows=await loadSalaryTransfers(supabase,sid,sdate,edate);}catch(error){transferError=error.message;}
+    if(request!==loadSequence)return;
     const existingTransferIds=new Set((saved.included_transfer_ids||[]).map(String)),savedTransferAmounts=new Map((saved.extra_earnings||[]).filter(x=>x.transfer_id).map(x=>[String(x.transfer_id),Number(x.amount||0)]));
     let transferData=transferRows.map(p=>({id:Number(p.id),salary_record_id:p.salary_record_id,label:`Transfer · ${p.category} · ${new Date(p.extra_time_dispatches.extra_time_requests.requested_at).toLocaleDateString('en-IN')}`,amount:savedTransferAmounts.get(String(p.id))??Number(p.amount||0),include:p.status==='READY'?(saved.included_transfer_ids?existingTransferIds.has(String(p.id)):!legacyRecord&&!current):p.salary_record_id===current?.id&&existingTransferIds.has(String(p.id)),status:p.status}));
     const transferMarkup=()=>transferError?`<p class="form-error">${escapeHtml(transferError)}</p>`:transferData.length?transferData.map(t=>`<div class="transfer-payroll-item"><input type="checkbox" aria-label="Include ${escapeHtml(t.label)}" data-transfer-include="${t.id}" ${t.include?'checked':''} ${locked||t.status!=='READY'?'disabled':''}><span>${escapeHtml(t.label)}${t.status==='PAID'?' · paid':''}</span><input type="number" min="0" step="0.01" aria-label="Transfer amount for ${escapeHtml(t.label)}" data-transfer-amount="${t.id}" value="${t.amount.toFixed(2)}" ${locked||t.status!=='READY'?'disabled':''}></div>`).join(''):'<p class="section-help">No transfers</p>';
@@ -1389,7 +1404,7 @@ async function renderOwnerSalaryProcessor(view,supabase,profile,userRow,staff,se
       recalc();
     });form.addEventListener('change',()=>{updateRevision();recalc();});
     const updatePeriodDays=()=>{const a=form.elements.period_start.value,b=form.elements.period_end.value;if(a&&b&&b>=a){form.elements.period_days.value=(new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/86400000+1;if(form.dataset.attendanceBalanced==='true')form.elements.present_days.value=Math.max(0,num(form,'period_days')-num(form,'absent_days'));updateAutoAbsence();updateRevision();recalc();}};
-    form.elements.period_start.addEventListener('change',()=>{const start=form.elements.period_start.value;if(start){form.elements.period_end.value=periodEndFor(start,person?.joining_date);form.elements.pay_date.value=payDateFor(start,person?.joining_date);}updatePeriodDays();panel.querySelector('#refreshPayroll')?.click();});form.elements.period_end.addEventListener('change',()=>{updatePeriodDays();if(form.elements.period_end.value)form.elements.pay_date.value=payDateAfter(form.elements.period_end.value);});recalc();
+    form.elements.period_start.addEventListener('change',()=>{const start=form.elements.period_start.value;if(start){form.elements.period_end.value=periodEndFor(start,cycleAnchor);form.elements.pay_date.value=payDateFor(start,cycleAnchor);}updatePeriodDays();panel.querySelector('#refreshPayroll')?.click();});form.elements.period_end.addEventListener('change',()=>{updatePeriodDays();if(form.elements.period_end.value)form.elements.pay_date.value=payDateAfter(form.elements.period_end.value);});recalc();
     const payload=()=>{
       const included=transfers().filter(t=>t.include&&(t.status==='READY'||t.salary_record_id===current?.id));
       const extraEarn=adjustmentValues('earning').concat(included.map(t=>({label:t.label,amount:t.amount,transfer_id:t.id})));
@@ -1420,7 +1435,7 @@ async function renderOwnerSalaryProcessor(view,supabase,profile,userRow,staff,se
       form.dataset.manualPayrollEdits='false';
       const fetchedAbsent=Number(fetched.absent_days||0)+Number(fetched.leave_days||0),fetchedHalf=Number(fetched.half_days||0);
       const complete=fetched.data_complete!==false&&Number(fetched.period_days||0)===num(form,'period_days');
-      for(const [field,value] of Object.entries({basic_salary:fetched.basic_salary,present_days:Number(fetched.present_equivalent_days||0)+fetchedHalf/2,absent_days:fetchedAbsent,half_days:fetchedHalf,late_mins:fetched.late_mins,holiday_days:complete?holidayDutyDays(fetchedAbsent):fetched.holiday_duty_days,advance_deduction:fetched.advance_deduction,advance_installment_deduction:fetched.advance_installment_deduction,loan_deduct_this_month:fetched.loan_deduction,late_hours:fetched.deductible_late_hours}))if(form.elements[field]&&value!==undefined)form.elements[field].value=value;
+      for(const [field,value] of Object.entries({present_days:Number(fetched.present_equivalent_days||0)+fetchedHalf/2,absent_days:fetchedAbsent,half_days:fetchedHalf,late_mins:fetched.late_mins,holiday_days:complete?holidayDutyDays(fetchedAbsent):fetched.holiday_duty_days,advance_deduction:fetched.advance_deduction,advance_installment_deduction:fetched.advance_installment_deduction,loan_deduct_this_month:fetched.loan_deduction,late_hours:fetched.deductible_late_hours}))if(form.elements[field]&&value!==undefined)form.elements[field].value=value;
       form.dataset.attendanceBalanced=complete?'true':'false';
       for(const field of ['absent_deduction','late_penalty','late_hours','half_day_deduction','holiday_days','holiday_pay'])form.elements[field].dataset.auto='true';
       updateAutoAbsence();updateAutoHolidayPay();updateAutoHalfDay();updateAutoLate();
@@ -1449,7 +1464,7 @@ async function renderOwnerSalaryProcessor(view,supabase,profile,userRow,staff,se
     });
     if(current?.id){const{data:audit}=await supabase.from('salary_payroll_audit').select('action,prior_status,new_status,created_at,actor_user_id,payroll_details').eq('salary_record_id',current.id).order('created_at',{ascending:false}).limit(20);const{data:actors}=audit?.length?await supabase.from('users').select('id,name').in('id',[...new Set(audit.map(a=>a.actor_user_id))]):{data:[]};const actorNames=new Map((actors||[]).map(a=>[a.id,a.name]));const target=panel.querySelector('#payrollAuditRows');if(target)target.innerHTML=audit?.length?audit.map(a=>{const d=a.payroll_details||{};return `<div class="salary-line"><span>${escapeHtml(a.action.replaceAll('_',' '))} · ${escapeHtml(a.prior_status||'new')} → ${escapeHtml(a.new_status)} · ${escapeHtml(actorNames.get(a.actor_user_id)||'Admin')} · ${escapeHtml(d.period_start||'')} – ${escapeHtml(d.period_end||'')} · ${money(d.calculated_net_salary)} · ${new Date(a.created_at).toLocaleString('en-IN')}</span></div>`}).join(''):'<p class="section-help">No audit entries yet.</p>';}
   };
-  monthEl.addEventListener('change',load);staffEl.addEventListener('change',load);await load();await renderAdvancePanel(view,supabase,profile,userRow);
+  monthEl.addEventListener('change',()=>load(false));staffEl.addEventListener('change',()=>load(true));await load(true);await renderAdvancePanel(view,supabase,profile,userRow);
 }
 
 async function renderAdvancePanel(view,supabase,profile,userRow){
