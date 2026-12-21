@@ -93,7 +93,7 @@ test('active selected scope limits direct data and ignores changes in client con
   await db.exec("insert into inventory_entries values(1,1),(2,2),(3,3);insert into purchase_orders values('a',1),('b',2);insert into purchase_order_items values(1,'a'),(2,'b');insert into daily_summaries values('a',1),('b',2);insert into summary_expenses values('a'),('b');");
   await db.query('insert into private.admin_outlet_drafts(admin_id,all_cafes,enforced) values($1,false,true)',[admin]);
   await db.query('insert into private.admin_outlet_draft_cafes values($1,1)',[admin]);
-  await db.exec('set role authenticated');
+  await db.exec('grant usage on schema private to authenticated; set role authenticated');
   await db.query("select set_config('request.jwt.claim.sub',$1,false)",[admin]);
   assert.deepEqual((await db.query('select id from inventory_entries order by id')).rows,[{id:1}]);
   assert.deepEqual((await db.query('select id from purchase_order_items order by id')).rows,[{id:1}]);
