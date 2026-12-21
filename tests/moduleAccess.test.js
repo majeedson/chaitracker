@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {APP_DOMAINS,roleModuleAccess,effectiveModuleAccess,hasModuleAccess} from '../src/moduleAccess.js';
 test('operational domains include the dedicated Cigarettes module',()=>{
- assert.deepEqual(APP_DOMAINS.map(x=>x[0]),['orders','purchase','extra-time','summary','cigarettes','delta']);
+ assert.deepEqual(APP_DOMAINS.map(x=>x[0]),['orders','purchase','extra-time','summary','cigarettes','stock','delta']);
 });
 test('existing roles retain their actual access despite unused legacy flags',()=>{
  for(const role of ['Staff','Manager','Ops Manager']){
@@ -28,4 +28,9 @@ test('admins retain administrative access and resetting uses role defaults',()=>
 test('My profile is available to staff and managers, excluded from all administrators',()=>{
  for(const role of ['Staff','Manager','Ops Manager'])assert.equal(hasModuleAccess({role,access_class:'STAFF'},'my-profile'),true);
  for(const role of ['Owner','Staff','Manager'])assert.equal(hasModuleAccess({role,access_class:'ADMIN',permissions:{module_access:{'my-profile':true}}},'my-profile'),false);
+});
+
+test('attendance and salary only staff have no operational modules',()=>{
+ const profile={role:'Staff',access_class:'STAFF',permissions:{module_access:Object.fromEntries(APP_DOMAINS.map(([id])=>[id,false]))}};
+ assert.deepEqual(Object.keys(effectiveModuleAccess(profile)).filter(id=>hasModuleAccess(profile,id)),['attendance','salary','my-profile']);
 });
