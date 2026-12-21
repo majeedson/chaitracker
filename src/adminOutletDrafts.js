@@ -1,5 +1,4 @@
-// Draft assignment editor: does not change live admin access.
-// Remove draft naming only when server-side enforcement is verified.
+// Live café scope editor. The server validates assignments and enforces each request.
 export async function mountAdminOutletDrafts({supabase,list,adminRows,outlets}) {
   const document=list.ownerDocument;
   const controls = adminRows.map((admin,index) => {
@@ -11,23 +10,23 @@ export async function mountAdminOutletDrafts({supabase,list,adminRows,outlets}) 
     if(admin.is_super_user) {
       section.append('All cafés — Super User');return null;
     }
-    section.append('Loading draft access…');
+    section.append('Loading café access…');
     return {admin,section,heading};
   }).filter(Boolean);
   if(!controls.length) return;
-  const {data,error}=await supabase.rpc('superuser_get_admin_outlet_drafts');
+  const {data,error}=await supabase.rpc('superuser_get_admin_outlet_scopes');
   for(const {admin,section,heading} of controls) {
     if(!section.isConnected) continue;
     section.replaceChildren(heading);
     if(error) {
       const message=document.createElement('p');message.className='form-error';
-      message.textContent='Café assignment drafts are unavailable. Live access has not changed.';
+      message.textContent='Café access could not be loaded. No changes saved.';
       section.append(message);continue;
     }
     const draft=(data||[]).find(row=>row.admin_id===admin.id);
     if(!draft) {section.append('Café assignment unavailable.');continue;}
     const note=document.createElement('p');note.className='hint';
-    note.textContent='Draft only — live access is unchanged until security enforcement is enabled.';
+    note.textContent='Selected cafés limit this administrator’s access.';
     const allLabel=document.createElement('label');allLabel.className='onboard-confirm';
     const all=document.createElement('input');all.type='checkbox';all.checked=draft.all_cafes;
     allLabel.append(all,' All cafés (including future cafés)');
@@ -39,7 +38,7 @@ export async function mountAdminOutletDrafts({supabase,list,adminRows,outlets}) 
       input.checked=selected.has(Number(outlet.id));label.append(input,' '+outlet.name);choices.append(label);
       return input;
     });
-    const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent='Save draft';
+    const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent='Save access';
     const status=document.createElement('div');status.setAttribute('role','status');
     const refresh=()=>{choices.hidden=all.checked;inputs.forEach(input=>input.disabled=all.checked);button.disabled=!all.checked&&!inputs.some(input=>input.checked);};
     all.onchange=refresh;inputs.forEach(input=>input.onchange=refresh);
@@ -49,11 +48,11 @@ export async function mountAdminOutletDrafts({supabase,list,adminRows,outlets}) 
       button.disabled=true;all.disabled=true;inputs.forEach(input=>input.disabled=true);
       status.textContent='Saving…';
       try {
-        const {error}=await supabase.rpc('superuser_set_admin_outlet_draft',{p_admin_id:admin.id,p_all_cafes:mode,p_outlet_ids:ids});
+        const {error}=await supabase.rpc('superuser_set_admin_outlet_scope',{p_admin_id:admin.id,p_all_cafes:mode,p_outlet_ids:ids});
         if(error)throw error;
-        status.className='hint';status.textContent='Draft saved. Live access is unchanged.';
+        status.className='hint';status.textContent='Café access saved.';
       } catch(error) {
-        status.className='form-error';status.textContent=error.message||'Unable to save draft.';
+        status.className='form-error';status.textContent=error.message||'Unable to save access.';
       } finally {
         all.disabled=false;refresh();
       }
