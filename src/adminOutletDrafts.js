@@ -1,6 +1,7 @@
 // Draft assignment editor: does not change live admin access.
 // Remove draft naming only when server-side enforcement is verified.
 export async function mountAdminOutletDrafts({supabase,list,adminRows,outlets}) {
+  const document=list.ownerDocument;
   const controls = adminRows.map((admin,index) => {
     if (admin.deleted_at) return null;
     const section=document.createElement('section');
