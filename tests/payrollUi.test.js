@@ -180,3 +180,30 @@ test('current saved payroll takes precedence over paid history for salary and da
  assert.equal(h.calls.find(c=>c.name==='get_salary_estimate_v2').args.p_start,'2026-10-03');
  h.dom.window.close();
 });
+
+test('saved draft can explicitly restore only the last paid basic without persisting changes',async()=>{
+ const paid={id:'PAID',period_start:'2026-09-01',period_end:'2026-09-30',payroll_status:'PAID',basic_salary:19500,net_salary:21450,holiday_pay:1950,late_penalty:0};
+ const current={id:'DRAFT',period_start:'2026-10-01',period_end:'2026-10-31',payroll_status:'DRAFT',basic_salary:15000,payroll_details:{basic_salary:15000,holiday_days:0,holiday_pay:0,late_hours:.5,late_penalty:21,absent_days:0,half_days:0,advance_deduction:750,half_day_deduction:123,half_day_deduction_manual:true}};
+ const h=harness({current,prior:paid,lastPaid:paid,paidBefore:paid});
+ await h.context.renderOwnerSalaryProcessor(h.view,h.client,owner,{},[person],2);
+ const form=h.view.querySelector('#payrollForm'),button=h.view.querySelector('#useLastPaidBasic');
+ assert.equal(form.elements.basic_salary.value,'15000');
+ assert.equal(button.hidden,false);assert.match(button.textContent,/19,500/);
+ button.click();
+ assert.equal(form.elements.basic_salary.value,'19500');
+ assert.equal(form.elements.late_penalty.value,'27');
+ assert.equal(form.elements.holiday_pay.value,'0');
+ assert.equal(form.elements.half_day_deduction.value,'123');
+ assert.equal(form.elements.advance_deduction.value,'750');
+ assert.equal(button.hidden,true);
+ assert.equal(h.calls.some(c=>c.name==='save_salary_payroll'),false);
+ form.elements.basic_salary.value='20000';form.elements.basic_salary.dispatchEvent(new h.dom.window.Event('input',{bubbles:true}));assert.equal(button.hidden,false);
+ h.dom.window.close();
+});
+test('paid payroll cannot be modified by the last-paid basic action',async()=>{
+ const previous={id:'PAID-OLD',period_start:'2026-09-01',period_end:'2026-09-30',payroll_status:'PAID',basic_salary:15000};
+ const current={id:'PAID-NOW',period_start:'2026-10-01',period_end:'2026-10-31',payroll_status:'PAID',basic_salary:19500,payroll_details:{basic_salary:19500}};
+ const h=harness({current,prior:previous,lastPaid:current,paidBefore:previous});
+ await h.context.renderOwnerSalaryProcessor(h.view,h.client,owner,{},[person],2);
+ assert.equal(h.view.querySelector('#useLastPaidBasic'),null);assert.equal(h.view.querySelector('[name="basic_salary"]').disabled,true);h.dom.window.close();
+});
