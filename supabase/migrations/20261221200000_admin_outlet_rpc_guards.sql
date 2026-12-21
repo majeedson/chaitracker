@@ -6,6 +6,11 @@ language sql stable security definer set search_path = '' as $$
    and not exists(select 1 from public.salary_records r where r.staff_id=p_staff_id and not private.admin_scope_allows(r.outlet_id))
    and not exists(select 1 from public.staff_advance_requests a where a.staff_id=p_staff_id and not private.admin_scope_allows(a.outlet_id))
    and not exists(select 1 from public.leave_requests l where l.staff_id=p_staff_id and not private.admin_scope_allows(l.outlet_id))
+   and not exists(select 1 from public.staff_payments p where p.staff_id=p_staff_id and not private.admin_scope_allows(p.outlet_id))
+   and not exists(select 1 from public.staff_shifts ss where ss.staff_id=p_staff_id and not private.admin_scope_allows(ss.outlet_id))
+   and not exists(select 1 from public.extra_time_payments p join public.users u on u.id=p.staff_user_id
+      join public.extra_time_dispatches d on d.id=p.dispatch_id join public.extra_time_requests r on r.id=d.request_id
+      where u.staff_id=p_staff_id and not private.admin_scope_allows(r.source_outlet_id))
  ))
 $$;
 revoke all on function private.admin_scope_staff_history(integer) from public,anon,authenticated;
@@ -655,7 +660,7 @@ begin
   select coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) into v_result from (
     select s.id staff_id,s.name,u.id user_id,ep.profile_photo_path photo_path,
       public.get_effective_business_day(s.outlet_id,now()) business_date,
-      exists(select 1 from public.attendance a where a.staff_id=s.id and a.punch_time is not null
+      exists(select 1 from public.attendance a where a.staff_id=s.id and private.admin_scope_allows(a.outlet_id) and a.punch_time is not null
         and a.attendance_date=public.get_effective_business_day(s.outlet_id,now())
         and a.status not in('Absent','Leave')) checked_in
     from public.staff s
