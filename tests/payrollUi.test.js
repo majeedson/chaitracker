@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import {JSDOM} from 'jsdom';
+import {mountAdminOutletDrafts} from '../src/adminOutletDrafts.js';
 import * as rules from '../src/payrollRules.js';
 import * as access from '../src/moduleAccess.js';
 import {attendancePhotoError} from '../src/attendancePhoto.js';
@@ -15,7 +16,7 @@ const est={basic_salary:15000,period_days:30,present_equivalent_days:27,absent_d
 function harness({staffRows=[structuredClone(person)],current=null,saveError=null,emptyActive=false,estimate=est,userRow={staff_id:null,outlet_id:1},employeeProfile=null,peopleError=null,attendanceRows=[],correctionRecord=null}={}) {
  const dom=new JSDOM('<section id="view"></section>',{url:'https://example.test'}),calls=[];
  class Clock extends Date {constructor(...args){super(...(args.length?args:['2026-10-02T12:00:00Z']));}}
- const context=vm.createContext({...rules,...access,loadSalaryTransfers,onboardingDetailsHtml,bindProfileDocuments,renderMyProfile,deleteUserDialog:async()=>null,FormData,attendancePhotoError,prepareAttendancePhoto:async()=>new Blob(['compressed'],{type:'image/jpeg'}),document:dom.window.document,CustomEvent:dom.window.CustomEvent,Intl,Date:Clock,Map,Set,console,setTimeout,clearTimeout,confirm:()=>true,loadStaffAvatars:async()=>new Map(),staffAvatar:()=>'',bindAvatarImages:()=>{},refreshStaffAvatarElements:()=>{},editProfilePhoto:async()=>false});
+ const context=vm.createContext({...rules,...access,mountAdminOutletDrafts,loadSalaryTransfers,onboardingDetailsHtml,bindProfileDocuments,renderMyProfile,deleteUserDialog:async()=>null,FormData,attendancePhotoError,prepareAttendancePhoto:async()=>new Blob(['compressed'],{type:'image/jpeg'}),document:dom.window.document,CustomEvent:dom.window.CustomEvent,Intl,Date:Clock,Map,Set,console,setTimeout,clearTimeout,confirm:()=>true,loadStaffAvatars:async()=>new Map(),staffAvatar:()=>'',bindAvatarImages:()=>{},refreshStaffAvatarElements:()=>{},editProfilePhoto:async()=>false});
  vm.runInContext(source,context);
  const client={from(table){const filters=[];const result=()=>{
   if(table==='users'&&peopleError)return {data:null,error:{message:peopleError}};

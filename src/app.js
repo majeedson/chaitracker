@@ -1,3 +1,4 @@
+import { mountAdminOutletDrafts } from './adminOutletDrafts.js';
 import { renderCigarettes } from './cigarettes.js';
 import { bindItemAdder } from './vendorCatalogue.js';
 import { renderVendorPurchases } from './vendorPurchases.js';
@@ -12,7 +13,7 @@ import { PAID_DAYS_OFF,SALARY_DAY_DIVISOR,salaryStartForMonth,salaryPeriodEnd,la
 import { loadSalaryTransfers } from './payrollData.js';
 import { onboardingDetailsHtml,bindProfileDocuments,renderMyProfile,deleteUserDialog } from './employeeProfiles.js';
 
-const APP_BUILD = 151;
+const APP_BUILD = 152;
 const modules = [
   ['dashboard', 'Dashboard'],
   ['credits', 'Credits'],
@@ -117,6 +118,14 @@ export async function renderApp(root, supabase) {
     return;
   }
 
+  if(profile.access_class==='ADMIN'){
+    const {data:scope,error:scopeError}=await supabase.rpc('get_my_admin_outlet_scope');
+    if(scopeError||!Array.isArray(scope?.outlet_ids)){
+      root.innerHTML='<div class="card"><h2>Unable to check café access</h2><p class="form-error">Please reconnect and retry.</p><button id="retryScope" class="primary">Retry</button></div>';
+      root.querySelector('#retryScope').onclick=()=>renderApp(root,supabase);return;
+    }
+    profile.admin_scope=scope;
+  }
   applyTheme(profile.outlets);
   renderWorkspace(root, supabase, profile);
 }
@@ -135,7 +144,7 @@ async function renderLogin(root, supabase) {
       <section class="login-card">
         ${reloadButton}
         <div class="login-art" aria-hidden="true"><img src="/chaitracker/login-art.svg" alt=""></div>
-        <div class="brand-lockup"><div class="brand-mark"><img src="/chaitracker/icons/favicon.svg?v=151" alt="" width="44" height="44"></div><div><div class="login-brand">CafeTracker</div><div class="login-subtitle">Your café. Your day. · Build ${APP_BUILD}</div></div></div>
+        <div class="brand-lockup"><div class="brand-mark"><img src="/chaitracker/icons/favicon.svg?v=152" alt="" width="44" height="44"></div><div><div class="login-brand">CafeTracker</div><div class="login-subtitle">Your café. Your day. · Build ${APP_BUILD}</div></div></div>
         <div id="login-picker">
           <div class="login-mode-tabs"><button type="button" class="active" data-login-mode="staff">Staff</button><button type="button" data-login-mode="admin">Admin</button></div>
           <div class="login-step" id="login-cafe-step"><label>Café</label><select id="outlet-select"><option value="">Select your café</option>${(outlets||[]).map(o=>`<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('')}</select></div>
@@ -265,9 +274,16 @@ async function renderLogin(root, supabase) {
     draw();
   }
 }
+function allowedAdminOutlets(profile,outlets) {
+  if(profile.access_class!=='ADMIN'||!profile.admin_scope?.restricted)return outlets||[];
+  const ids=new Set(profile.admin_scope.outlet_ids.map(Number));return (outlets||[]).filter(o=>ids.has(Number(o.id)));
+}
+function canSelectAdminOutlet(profile,outletId) {
+  return profile.access_class!=='ADMIN'||!profile.admin_scope?.restricted||profile.admin_scope.outlet_ids.map(Number).includes(Number(outletId));
+}
 function renderWorkspace(root, supabase, profile) {
   const outletContextKey='cafetracker.adminOutlet';
-  if(profile.access_class==='ADMIN'){const saved=localStorage.getItem(outletContextKey);profile.context_outlet_id=saved&&saved!=='all'?Number(saved):null;}
+  if(profile.access_class==='ADMIN'){const saved=localStorage.getItem(outletContextKey);profile.context_outlet_id=saved&&saved!=='all'&&canSelectAdminOutlet(profile,saved)?Number(saved):null;}
   const isAdmin = profile.access_class === 'ADMIN';
   const visibleModules = modules.filter(([id]) => hasModuleAccess(profile,id));
   const landing = visibleModules.find(([id])=>id===(isAdmin?'dashboard':'attendance'))?.[0]||visibleModules[0]?.[0];
@@ -300,7 +316,7 @@ function renderWorkspace(root, supabase, profile) {
 
   const drawer=root.querySelector('#app-drawer'),scrim=root.querySelector('#drawer-scrim'),view=root.querySelector('#module-view');
   let currentModule=landing;
-  if(isAdmin){const desktopSel=root.querySelector('#global-outlet'),mobileSel=root.querySelector('#mobile-global-outlet');supabase.from('outlets').select('id,name,theme_key,theme_color').order('id').then(({data})=>{for(const sel of [desktopSel,mobileSel]){(data||[]).forEach(o=>sel.insertAdjacentHTML('beforeend',`<option value="${o.id}">${escapeHtml(o.name)}</option>`));sel.value=profile.context_outlet_id?String(profile.context_outlet_id):'all';}if(profile.context_outlet_id){const o=(data||[]).find(x=>Number(x.id)===profile.context_outlet_id);if(o)applyTheme(o);}const change=sel=>{localStorage.setItem(outletContextKey,sel.value);profile.context_outlet_id=sel.value==='all'?null:Number(sel.value);desktopSel.value=sel.value;mobileSel.value=sel.value;const o=(data||[]).find(x=>Number(x.id)===profile.context_outlet_id);applyTheme(o||null);openModule(currentModule);};desktopSel.onchange=()=>change(desktopSel);mobileSel.onchange=()=>change(mobileSel);});}
+  if(isAdmin){const desktopSel=root.querySelector('#global-outlet'),mobileSel=root.querySelector('#mobile-global-outlet');supabase.from('outlets').select('id,name,theme_key,theme_color').order('id').then(({data})=>{data=allowedAdminOutlets(profile,data);for(const sel of [desktopSel,mobileSel]){(data||[]).forEach(o=>sel.insertAdjacentHTML('beforeend',`<option value="${o.id}">${escapeHtml(o.name)}</option>`));sel.value=profile.context_outlet_id?String(profile.context_outlet_id):'all';}if(profile.context_outlet_id){const o=(data||[]).find(x=>Number(x.id)===profile.context_outlet_id);if(o)applyTheme(o);}const change=sel=>{localStorage.setItem(outletContextKey,sel.value);profile.context_outlet_id=sel.value==='all'?null:Number(sel.value);desktopSel.value=sel.value;mobileSel.value=sel.value;const o=(data||[]).find(x=>Number(x.id)===profile.context_outlet_id);applyTheme(o||null);openModule(currentModule);};desktopSel.onchange=()=>change(desktopSel);mobileSel.onchange=()=>change(mobileSel);});}
   const openDrawer=()=>{drawer.classList.add('open');drawer.setAttribute('aria-hidden','false');scrim.hidden=false;requestAnimationFrame(()=>scrim.classList.add('show'));};
   const closeDrawer=()=>{drawer.classList.remove('open');drawer.setAttribute('aria-hidden','true');scrim.classList.remove('show');setTimeout(()=>{scrim.hidden=true;},180);};
   const openModule=async (module,options={})=>{
@@ -308,6 +324,17 @@ function renderWorkspace(root, supabase, profile) {
     if(error){view.innerHTML='<p class="form-error">Unable to check access. Please try again.</p>';return;}
     if(!current?.active){await supabase.auth.signOut();await renderApp(root,supabase);return;}
     Object.assign(profile,current);
+    if(profile.access_class==='ADMIN'){
+      const {data:scope,error:scopeError}=await supabase.rpc('get_my_admin_outlet_scope');
+      if(scopeError||!Array.isArray(scope?.outlet_ids)){view.innerHTML='<p class="form-error">Unable to check café access. Retry.</p>';return;}
+      if(JSON.stringify(scope)!==JSON.stringify(profile.admin_scope)){
+        profile.admin_scope=scope;
+        renderWorkspace(root,supabase,profile);return;
+      }
+      if(profile.context_outlet_id&&!canSelectAdminOutlet(profile,profile.context_outlet_id)){
+        localStorage.removeItem(outletContextKey);renderWorkspace(root,supabase,profile);return;
+      }
+    }
     root.querySelectorAll('.drawer-item').forEach(b=>b.hidden=!hasModuleAccess(profile,b.dataset.module));
     if(!module||!hasModuleAccess(profile,module)){closeDrawer();view.innerHTML='<h2>No access</h2><p class="section-help">Ask an administrator to enable this module in your Access tab.</p>';return;}
     let checkinNotice=false;
@@ -319,7 +346,7 @@ function renderWorkspace(root, supabase, profile) {
     root.querySelectorAll('.drawer-item').forEach(b=>b.classList.toggle('active',b.dataset.module===module));
     closeDrawer();window.scrollTo({top:0,behavior:'instant'});await loadModule(view,supabase,profile,module,options);if(checkinNotice)view.insertAdjacentHTML('afterbegin','<p class="notice" role="status">Take your photo and check in for the current café day to open other modules. Leave and My profile remain available.</p>');if(profile.staff_id)refreshStaffAvatarElements(supabase,[Number(profile.staff_id)]).catch(console.warn);view.scrollIntoView({block:'start',behavior:'instant'});
   };
-  root.addEventListener('app:navigate',event=>{const outletId=Number(event.detail.outletId);if(isAdmin&&outletId){profile.context_outlet_id=outletId;localStorage.setItem(outletContextKey,String(outletId));for(const select of root.querySelectorAll('#global-outlet,#mobile-global-outlet'))select.value=String(outletId);}openModule(event.detail.module,{staffId:event.detail.staffId});});
+  root.addEventListener('app:navigate',event=>{const outletId=Number(event.detail.outletId);if(isAdmin&&outletId&&!canSelectAdminOutlet(profile,outletId))return;if(isAdmin&&outletId){profile.context_outlet_id=outletId;localStorage.setItem(outletContextKey,String(outletId));for(const select of root.querySelectorAll('#global-outlet,#mobile-global-outlet'))select.value=String(outletId);}openModule(event.detail.module,{staffId:event.detail.staffId});});
   root.querySelector('#drawer-open').onclick=openDrawer;root.querySelector('#drawer-close').onclick=closeDrawer;scrim.onclick=closeDrawer;
   root.querySelector('#brand-home').onclick=()=>openModule(landing);
   root.querySelector('#myProfilePicture')?.addEventListener('click',async()=>{try{await editProfilePhoto(supabase,profile);}catch(error){alert(error.message);}});
@@ -379,7 +406,7 @@ async function renderDailySummary(view, supabase, profile, opts={}) {
   if(!canManageSummary){view.innerHTML='<span class="eyebrow">Daily Summary</span><h2>Manager access required</h2><p class="section-help">Daily Summary is available to Managers and Admins only.</p>';return;}
   let outletId=Number(profile.outlet_id||1);
   let outlets=[];
-  if(isOwner){const {data}=await supabase.from('outlets').select('id,name,theme_key,theme_color').order('id');outlets=data||[];outletId=Number(profile.context_outlet_id||profile.outlet_id||outlets[0]?.id||1);}
+  if(isOwner){const {data}=await supabase.from('outlets').select('id,name,theme_key,theme_color').order('id');outlets=allowedAdminOutlets(profile,data);outletId=Number(profile.context_outlet_id||profile.outlet_id||outlets[0]?.id||1);}
   const {data:businessDay,error:businessDayError}=await supabase.rpc('get_effective_business_day',{p_outlet_id:outletId,p_timestamp:new Date().toISOString()});
   if(businessDayError||!businessDay){view.innerHTML='<span class="eyebrow">Daily Summary</span><h2>Business day unavailable</h2><p class="form-error">'+escapeHtml(businessDayError?.message||'Could not determine the café business day.')+'</p>';return;}
   const todayBusinessDate=String(businessDay);
@@ -685,7 +712,7 @@ async function renderPeople(view, supabase, profile) {
       loadStaffAvatars(supabase)
     ]);
     if(outletError)throw outletError;if(staffError)throw staffError;if(adminError)throw adminError;
-    return { outlets: outlets || [], staffRows: staffRows || [], adminRows: adminRows || [],avatarRows };
+    return { outlets: allowedAdminOutlets(profile,outlets), staffRows: staffRows || [], adminRows: adminRows || [],avatarRows };
   };
 
   let outlets,staffRows,adminRows,avatarRows;
@@ -713,7 +740,7 @@ async function renderPeople(view, supabase, profile) {
     </div>
     <div id="peopleAdmins" class="subsection" hidden>
       <div class="section-heading"><div><h3>Administrators</h3><span class="hint">Admin accounts are separate from employee records</span></div>${profile.is_super_user?'<button type="button" id="showAddAdmin" class="primary">Add Admin</button>':''}</div>
-      ${profile.is_super_user?`<div id="addAdminPanel" class="card admin-add-panel" hidden><div class="section-heading"><h3>Add administrator</h3><button type="button" id="cancelAddAdmin" class="ghost">Cancel</button></div><div class="form-grid"><label>Name<input id="adminName" placeholder="Administrator name"></label><label>Home café<select id="adminOutlet">${outlets.map(o=>`<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('')}</select></label></div><p class="hint">Initial Admin PIN: 123456. The Admin can use it for first sign-in; later PIN changes do not restore this default.</p><div id="adminFormMsg"></div><button type="button" id="addAdminBtn" class="primary">Create Admin</button></div>`:''}
+      ${profile.is_super_user?`<div id="addAdminPanel" class="card admin-add-panel" hidden><div class="section-heading"><h3>Add administrator</h3><button type="button" id="cancelAddAdmin" class="ghost">Cancel</button></div><div class="form-grid"><label>Name<input id="adminName" placeholder="Administrator name"></label><label>Home café<select id="adminOutlet">${outlets.map(o=>`<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('')}</select></label></div><p class="hint">New admins start with access to their chosen home café only. Initial Admin PIN: 123456. The Admin can use it for first sign-in; later PIN changes do not restore this default.</p><div id="adminFormMsg"></div><button type="button" id="addAdminBtn" class="primary">Create Admin</button></div>`:''}
       <div id="adminMessage" class="purchase-message" role="status" hidden></div><div class="admin-list" id="adminList"></div>
     </div>
     <div id="peopleActionMsg" role="status"></div>
@@ -742,6 +769,7 @@ async function renderPeople(view, supabase, profile) {
     list.innerHTML=adminRows.map(a=>`<div class="admin-row admin-manage-row"><div class="admin-identity"><strong>${escapeHtml(a.name)}</strong>${a.is_super_user?'<span class="soft-badge">Super User</span>':''}<span class="${a.active?'status-ok':'status-warn'}">${a.deleted_at?'Archived':a.active?'Active':'Inactive'}</span></div>${profile.is_super_user&&!a.is_super_user&&!a.deleted_at?`<div class="admin-controls"><label>New PIN<input type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" class="admin-new-pin" data-id="${a.id}" placeholder="4–8 digits"></label><button type="button" class="secondary admin-pin-update" data-id="${a.id}">Update PIN</button><button type="button" class="ghost admin-active-toggle" data-id="${a.id}" data-active="${a.active}">${a.active?'Deactivate':'Reactivate'}</button></div>`:''}</div>`).join('');
     adminRows.forEach((a,index)=>{if(profile.is_super_user&&!a.is_super_user&&a.id!==profile.id){const btn=document.createElement('button');btn.type='button';btn.className='danger admin-delete-user';btn.textContent=a.deleted_at?'Finish deletion cleanup':'Delete user';btn.onclick=()=>deleteAccount(a.id);list.children[index].append(btn);}});
     adminRows.forEach((a,index)=>{if(!a.deleted_at){const section=document.createElement('div');section.innerHTML='<h4>Access</h4><label class="onboard-confirm"><input type="checkbox" class="admin-login-visible"> Show in login dropdown</label><p class="hint">Saves immediately. Inactive accounts stay hidden.</p><div role="status"></div>';list.children[index].append(section);const input=section.querySelector('input');bindLoginVisibility(input,a,section.querySelector('[role="status"]'));input.disabled=!profile.is_super_user;}});
+    if(profile.is_super_user)void mountAdminOutletDrafts({supabase,list,adminRows,outlets}).catch(error=>showAdminMessage(error.message||'Unable to load café access.'));
     list.querySelectorAll('.admin-pin-update').forEach(btn=>btn.onclick=async()=>{const id=btn.dataset.id,input=list.querySelector('.admin-new-pin[data-id="'+id+'"]'),pin=input?.value||'';if(!/^\d{4,8}$/.test(pin))return showAdminMessage('Enter a 4–8 digit numeric PIN.');btn.disabled=true;btn.textContent='Updating…';const {data,error}=await supabase.functions.invoke('chaitracker-admin-pin',{body:{target_user_id:id,new_pin:pin}});if(error||!data?.ok){showAdminMessage(data?.error||error?.message||'Unable to update PIN.');btn.disabled=false;btn.textContent='Update PIN';return;}input.value='';btn.disabled=false;btn.textContent='Updated';showAdminMessage('Admin PIN updated.','success');setTimeout(()=>btn.textContent='Update PIN',1200);});
     list.querySelectorAll('.admin-active-toggle').forEach(btn=>btn.onclick=async()=>{const id=btn.dataset.id,next=btn.dataset.active!=='true';if(!confirm((next?'Reactivate':'Deactivate')+' this Admin account?'))return;btn.disabled=true;const {error}=await supabase.rpc('superuser_set_admin_active',{p_user_id:id,p_active:next});if(error){showAdminMessage(error.message);btn.disabled=false;return;}({outlets,staffRows,adminRows,avatarRows}=await loadData());renderAdmins();});
   };
@@ -1031,7 +1059,7 @@ async function renderPurchases(view, supabase, profile, workspace='purchase') {
   const isOwner = profile.access_class === 'ADMIN';
   const { data: categories } = await supabase.from('categories').select('id,name').order('name');
   const { data: items } = await supabase.from('items').select('id,name,category_id,unit,pack_size,vendor_id').eq('active', true).order('name');
-  const { data: outlets } = isOwner ? await supabase.from('outlets').select('id,name').order('id') : { data: [] };
+  const { data: rawOutlets } = isOwner ? await supabase.from('outlets').select('id,name').order('id') : { data: [] };const outlets=allowedAdminOutlets(profile,rawOutlets);
   let outletId = (isOwner&&profile.context_outlet_id) || profile.outlet_id || outlets?.[0]?.id;
   const outletName = isOwner ? (outlets||[]).find(o=>Number(o.id)===Number(outletId))?.name : profile.outlets?.name;
   const { data: bizDate, error: dateError } = await supabase.rpc('get_effective_business_day', {
@@ -1470,10 +1498,11 @@ async function renderAttendance(view, supabase, profile,selectedStaffId=null) {
   if(profile.access_class==='ADMIN'&&selectedStaffId){const{data:person}=await supabase.from('staff').select('outlet_id').eq('id',selectedStaffId).maybeSingle();if(person)profile={...profile,context_outlet_id:person.outlet_id};}
   if(profile.access_class==='ADMIN'&&!profile.context_outlet_id){view.innerHTML='<span class="eyebrow">Café required</span><h2>Select a café</h2><p class="section-help">Choose a café from the top bar to use this operational screen.</p>';return;}
   const isOwner=profile.access_class==='ADMIN',isManager=['Manager','Ops Manager'].includes(profile.role),isAdmin=isOwner||isManager;
-  const [{data:outlets},{data:userRow}]=await Promise.all([
+  const [{data:rawOutlets},{data:userRow}]=await Promise.all([
     isOwner?supabase.from('outlets').select('id,name,theme_key,theme_color').order('id'):Promise.resolve({data:[]}),
     supabase.from('users').select('staff_id,outlet_id').eq('id',profile.id).maybeSingle()
   ]);
+  const outlets=allowedAdminOutlets(profile,rawOutlets);
   let outletId=Number((profile.access_class==='ADMIN'&&profile.context_outlet_id)||profile.outlet_id||outlets?.[0]?.id||1),staffId=!isAdmin?Number(userRow?.staff_id||0):selectedStaffId;
   const effectiveDate=async id=>{const {data,error}=await supabase.rpc('get_effective_business_day',{p_outlet_id:id,p_timestamp:new Date().toISOString()});if(error||!data)throw new Error(error?.message||'Could not determine the café business day.');return String(data);};
   let todayIST;try{todayIST=await effectiveDate(outletId);}catch(e){view.innerHTML='<span class="eyebrow">Attendance</span><h2>Business day unavailable</h2><p class="form-error">'+escapeHtml(e.message)+'</p>';return;}
