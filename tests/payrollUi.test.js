@@ -13,7 +13,7 @@ const source=(await fs.readFile(new URL('../src/app.js',import.meta.url),'utf8')
 const person={id:2,name:'Selected employee',outlet_id:2,basic_salary:15000,joining_date:'2025-01-31',active:true,employment_status:'ACTIVE',notes:null,status_effective_from:null,status_note:null,users:{id:'employee',role:'Staff',permissions:{module_access:{summary:true,'extra-time':false}}}};
 const owner={id:'owner',access_class:'ADMIN',role:'Owner',context_outlet_id:1};
 const est={basic_salary:15000,period_days:30,present_equivalent_days:27,absent_days:3,leave_days:0,half_days:0,late_mins:48,deductible_late_hours:1.5,late_deduction:63,half_day_deduction:0,holiday_duty_days:0,data_complete:true,advance_deduction:0,advance_installment_deduction:500};
-function harness({staffRows=[structuredClone(person)],current=null,saveError=null,emptyActive=false,estimate=est,userRow={staff_id:null,outlet_id:1},employeeProfile=null,peopleError=null,attendanceRows=[],correctionRecord=null}={}) {
+function harness({staffRows=[structuredClone(person)],current=null,prior=null,lastPaid=null,paidBefore=null,saveError=null,emptyActive=false,estimate=est,userRow={staff_id:null,outlet_id:1},employeeProfile=null,peopleError=null,attendanceRows=[],correctionRecord=null}={}) {
  const dom=new JSDOM('<section id="view"></section>',{url:'https://example.test'}),calls=[];
  class Clock extends Date {constructor(...args){super(...(args.length?args:['2026-10-02T12:00:00Z']));}}
  const context=vm.createContext({...rules,...access,mountAdminOutletDrafts,loadSalaryTransfers,onboardingDetailsHtml,bindProfileDocuments,renderMyProfile,deleteUserDialog:async()=>null,FormData,attendancePhotoError,prepareAttendancePhoto:async()=>new Blob(['compressed'],{type:'image/jpeg'}),document:dom.window.document,CustomEvent:dom.window.CustomEvent,Intl,Date:Clock,Map,Set,console,setTimeout,clearTimeout,confirm:()=>true,loadStaffAvatars:async()=>new Map(),staffAvatar:()=>'',bindAvatarImages:()=>{},refreshStaffAvatarElements:()=>{},editProfilePhoto:async()=>false});
@@ -24,7 +24,7 @@ function harness({staffRows=[structuredClone(person)],current=null,saveError=nul
   if(table==='staff'&&filters.some(([k,v])=>k==='active'&&v===true)&&emptyActive)data=[];
   for(const [key,value] of filters)data=data.filter(row=>row[key]===value||table==='users');return {data};
  };const query={select(){return query;},eq(k,v){filters.push([k,v]);return query;},order(){return query;},limit(){return query;},in(){return query;},maybeSingle:async()=>({data:result().data[0]||null}),then(resolve,reject){return Promise.resolve(result()).then(resolve,reject);}};return query;},
- async rpc(name,args){calls.push({name,args});if(name==='get_attendance_calendar')return {data:attendanceRows};if(name==='get_attendance_correction_context')return {data:{record:correctionRecord,shift_start:correctionRecord?.shift_start||'11:00:00',history:[]}};if(name==='get_staff_shift_settings')return {data:{business_date:'2026-10-05',effective_start:'13:00:00',history:[]}};if(name==='get_effective_business_day')return {data:'2026-10-05'};if(name==='get_photo_checkin_status')return {data:{checked_in:false,shift_start:'13:00:00'}};if(name==='get_employee_profile_data')return {data:employeeProfile};if(name==='get_salary_estimate_v2')return {data:{...estimate}};if(name==='get_salary_payroll_context')return {data:{current,prior:null}};if(name==='owner_save_staff_profile')return saveError?{error:{message:saveError}}:{data:{staff_id:args.p_staff_id}};return {data:[]};}};
+ async rpc(name,args){calls.push({name,args});if(name==='get_attendance_calendar')return {data:attendanceRows};if(name==='get_attendance_correction_context')return {data:{record:correctionRecord,shift_start:correctionRecord?.shift_start||'11:00:00',history:[]}};if(name==='get_staff_shift_settings')return {data:{business_date:'2026-10-05',effective_start:'13:00:00',history:[]}};if(name==='get_effective_business_day')return {data:'2026-10-05'};if(name==='get_photo_checkin_status')return {data:{checked_in:false,shift_start:'13:00:00'}};if(name==='get_employee_profile_data')return {data:employeeProfile};if(name==='get_salary_estimate_v2')return {data:{...estimate}};if(name==='get_salary_payroll_context')return {data:{current,prior,last_paid:lastPaid,paid_before:paidBefore}};if(name==='owner_save_staff_profile')return saveError?{error:{message:saveError}}:{data:{staff_id:args.p_staff_id}};return {data:[]};}};
  return {dom,context,client,calls,view:dom.window.document.querySelector('#view')};
 }
 test('People Employment saves a dated shift separately from profile and status',async()=>{
@@ -147,4 +147,36 @@ test('failed or stale correction keeps the editor open and restores the save but
 test('future rows have no correction action and managers cannot create missing attendance',async()=>{
  const h=harness({attendanceRows:[{...attendanceFixture,is_future:true}]});await h.context.renderAttendance(h.view,h.client,owner);assert.equal(h.view.querySelector('.correct-btn'),null);h.dom.window.close();
  const manager=harness({attendanceRows:[attendanceFixture],userRow:{staff_id:1,outlet_id:1}});await manager.context.renderAttendance(manager.view,manager.client,{id:'manager',role:'Manager',access_class:'STAFF',outlet_id:1});assert.equal(manager.view.querySelector('.correct-btn'),null);manager.dom.window.close();
+});
+
+test('new payroll uses paid salary and consecutive dates; attendance refresh never replaces basic pay',async()=>{
+ const paid={id:'PAID-SEP',period_start:'2026-09-07',period_end:'2026-10-06',pay_date:'2026-10-16',payroll_status:'PAID',basic_salary:18300,net_salary:17100,present_days:27,absent_days:3,late_penalty:200,loan_remaining:800,payroll_details:{}};
+ const h=harness({prior:paid,lastPaid:paid,paidBefore:paid});
+ await h.context.renderOwnerSalaryProcessor(h.view,h.client,owner,{},[person],2);
+ const form=h.view.querySelector('#payrollForm');
+ assert.equal(form.elements.basic_salary.value,'18300');
+ assert.equal(form.elements.period_start.value,'2026-10-07');
+ assert.equal(form.elements.period_end.value,'2026-11-06');
+ assert.equal(form.elements.pay_date.value,'2026-11-16');
+ assert.match(h.view.querySelector('.salary-last-record').textContent,/2026-10-16/);
+ assert.match(h.view.querySelector('.salary-last-record').textContent,/18,300/);
+ assert.equal(h.calls.find(c=>c.name==='get_salary_estimate_v2').args.p_start,'2026-10-07');
+ h.view.querySelector('#refreshPayroll').click();
+ await new Promise(r=>setTimeout(r,30));
+ assert.equal(form.elements.basic_salary.value,'18300');
+ assert.equal(form.elements.loan_prev_balance.value,'800');
+ h.dom.window.close();
+});
+test('current saved payroll takes precedence over paid history for salary and dates',async()=>{
+ const paid={id:'PRIOR',period_start:'2026-09-01',period_end:'2026-09-30',pay_date:'2026-10-10',payroll_status:'PAID',basic_salary:18000,net_salary:18000};
+ const current={id:'DRAFT',period_start:'2026-10-03',period_end:'2026-11-02',pay_date:'2026-11-12',payroll_status:'DRAFT',basic_salary:19000,payroll_details:{basic_salary:19000}};
+ const h=harness({current,prior:paid,lastPaid:paid,paidBefore:paid});
+ await h.context.renderOwnerSalaryProcessor(h.view,h.client,owner,{},[person],2);
+ const form=h.view.querySelector('#payrollForm');
+ assert.equal(form.elements.basic_salary.value,'19000');
+ assert.equal(form.elements.period_start.value,'2026-10-03');
+ assert.equal(form.elements.period_end.value,'2026-11-02');
+ assert.equal(form.elements.pay_date.value,'2026-11-12');
+ assert.equal(h.calls.find(c=>c.name==='get_salary_estimate_v2').args.p_start,'2026-10-03');
+ h.dom.window.close();
 });
