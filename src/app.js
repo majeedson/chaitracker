@@ -1308,8 +1308,9 @@ async function renderOwnerSalaryProcessor(view,supabase,profile,userRow,staff,se
     const periodDays=(new Date(edate+'T12:00:00')-new Date(sdate+'T12:00:00'))/86400000+1;
     const paidBasicRaw=paidBefore?.payroll_details?.basic_salary??paidBefore?.basic_salary;
     const paidBasic=paidBasicRaw==null||paidBasicRaw===''?null:Number(paidBasicRaw);
-    const canUsePaidBasic=!locked&&paidBasic!==null&&Number.isFinite(paidBasic)&&paidBasic>=0;
-    const basic=Number(saved.basic_salary??current?.basic_salary??(canUsePaidBasic?paidBasic:null)??estimate.basic_salary??person?.basic_salary??0),
+    const validPaidBasic=paidBasic!==null&&Number.isFinite(paidBasic)&&paidBasic>=0;
+    const canUsePaidBasic=!locked&&validPaidBasic;
+    const basic=Number(saved.basic_salary??current?.basic_salary??(validPaidBasic?paidBasic:null)??estimate.basic_salary??person?.basic_salary??0),
       absent=Number(saved.absent_days??current?.absent_days??(Number(estimate.absent_days||0)+Number(estimate.leave_days||0))),
       halfDays=Number(saved.half_days??estimate.half_days??0),
       present=Number(saved.present_days??current?.present_days??(Number(estimate.present_equivalent_days||0)+halfDays/2)),
@@ -1392,7 +1393,8 @@ async function renderOwnerSalaryProcessor(view,supabase,profile,userRow,staff,se
     if(useLastPaidBasic)useLastPaidBasic.onclick=()=>{
       if(locked)return;
       form.elements.basic_salary.value=String(paidBasic);
-      form.elements.basic_salary.dispatchEvent(new Event('input',{bubbles:true}));
+      form.dataset.manualPayrollEdits='true';
+      updateAutoAbsence();updateAutoHolidayPay();updateAutoHalfDay();updateAutoLate();syncPaidBasicButton();recalc();
     };
     const balanceAttendanceFields=changed=>{
       const balanced=balanceAttendance(num(form,'period_days'),changed,num(form,changed));
