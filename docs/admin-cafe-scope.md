@@ -1,22 +1,18 @@
 # Cafe-scoped administrators — work in progress
 
-**Not deployable as an access-control feature yet.** The migration and UI in this branch save
-explicitly labeled drafts only. They never change current access, session identity, passwords,
-or role assignments. Existing administrators still have their current access. Do not merge
-as a completed access-control release, and do not activate a scoped user before negative tests pass.
+**Build 152 candidate — not deployed.** The branch now includes the live scope assignment API, central scope resolution, restrictive policies, scoped RPCs, media guards and server-authoritative UI selectors. Do not merge or apply to production until the integration and regression tests pass and the remaining review is completed. Existing administrators retain all-café access until explicitly assigned. New administrators start with their chosen home café only. Neither login credentials nor role assignments are altered.
 
 ## Intended contract
 
 - Super User retains full access and is the only actor who may assign administrator cafe scopes.
 - Other admins can receive all cafes (including new ones) or one or more explicit cafe IDs.
 - An explicit list does not expand when a cafe is added; home cafe is not a permission.
-- Existing admins start with all cafes to prevent lockouts. New admin creation should explicitly
-  require an assignment before account activation in the completed version.
+- Existing admins start with all cafes to prevent lockouts. New admin creation defaults to the selected home café and the Super User can adjust it.
 - Roles, login visibility, staff module permissions, and PIN management are separate.
 - Transfer partners may be named when needed; an admin may only manage the authorized side.
 - The UI must not advertise a draft as enforced.
 
-## Phase 1 (this branch)
+## Phase 1 (foundation, superseded by live activation migration)
 
 - Private normalized draft tables with RLS enabled, no authenticated direct table grants.
 - Super User-only authenticated functions to load and atomically replace draft assignments.
@@ -24,7 +20,7 @@ as a completed access-control release, and do not activate a scoped user before 
   for selected mode; no explicit cafe list in all mode; duplicate IDs normalized.
 - People > Admins editor, all-cafes checkbox, cafe checklist, explicit draft save and status.
 
-## Blocking enforcement work (live schema audit, build 151)
+## Enforcement review checklist (live schema audit, build 151; Build 152 candidate)
 
 1. Create one authoritative scope resolver from active authenticated actor; use it in
    `private.can_operate_outlet`, `private.can_manage_outlet` and `private.can_use_summary`.
@@ -53,9 +49,7 @@ as a completed access-control release, and do not activate a scoped user before 
    local selectors. Invalid cached contexts must be cleared. All-cafes dashboard aggregates
    must include only assigned cafes, not rely on front-end filtering. Cross-cafe navigation
    must reject disallowed targets. Keep transfer partner directory separate from cafe permissions.
-6. Add server-side negative tests and an isolated test database run before renaming these
-   draft tables/functions to active scope or adding any activation migration. Existing UI
-   must not enable a live assignment until all checks are complete.
+6. The activation migration and new UI are staged; integration tests use a schema-only PGlite fixture. Verify all negative tests, real schema deployment and UI regressions before enabling production scope.
 
 ## Acceptance tests
 
