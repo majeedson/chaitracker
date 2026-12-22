@@ -954,3 +954,13 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(var(--accent-rgb,
 .payroll-basic-field{min-width:0;display:grid;align-content:start;gap:6px}
 .payroll-use-paid-basic{white-space:normal;overflow-wrap:anywhere;text-align:left;min-height:36px;line-height:1.3;font-size:12px;font-weight:650;padding:4px 0}
 .payroll-use-paid-basic[hidden]{display:none!important}
+.duty-session-details{grid-column:1/-1;width:100%;border-top:1px solid var(--border,#ddd);padding-top:8px;min-width:0}
+.duty-session-details summary{cursor:pointer;font-size:.84rem}
+.duty-session-content{display:grid;gap:10px;padding-top:10px}
+.duty-session-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.duty-session-totals span{display:grid;gap:3px;font-size:.8rem}
+.duty-session-line{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.85rem}
+.attendance-ot-form{display:grid;gap:8px;border-top:1px solid var(--border,#ddd);padding-top:10px}
+.outlet-module-form{margin-block:12px}
+#earlyDutyOption{grid-column:1/-1}
+#earlyDutyOption[hidden],#attendanceEndBtn[hidden]{display:none}

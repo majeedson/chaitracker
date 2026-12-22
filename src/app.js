@@ -1,3 +1,4 @@
+import {attendanceSessionHtml,bindAttendanceSession,attendanceClock} from './attendanceSessions.js';
 import { mountAdminOutletDrafts } from './adminOutletDrafts.js';
 import { renderCigarettes } from './cigarettes.js';
 import { bindItemAdder } from './vendorCatalogue.js';
@@ -7,13 +8,13 @@ import { prepareAttendancePhoto,attendancePhotoError } from './attendancePhoto.j
 import { renderBusinessDashboard } from './businessDashboard.js';
 import { loadStaffAvatars,staffAvatar,bindAvatarImages,refreshStaffAvatarElements,editProfilePhoto } from './staffAvatars.js';
 import { renderExtraTime } from './extraTime.js';
-import { APP_DOMAINS,roleModuleAccess,effectiveModuleAccess,hasModuleAccess } from './moduleAccess.js';
+import { APP_DOMAINS,OUTLET_DOMAINS,roleModuleAccess,effectiveModuleAccess,hasModuleAccess } from './moduleAccess.js';
 import { PAID_DAYS_OFF,SALARY_DAY_DIVISOR,salaryStartForMonth,salaryPeriodEnd,latePenaltyFromHours,holidayDutyDays,balanceAttendance,payrollAbsenceDeduction,salaryPayDate,nextSalaryStart,payrollPeriodDefaults } from './payrollRules.js';
 
 import { loadSalaryTransfers } from './payrollData.js';
 import { onboardingDetailsHtml,bindProfileDocuments,renderMyProfile,deleteUserDialog } from './employeeProfiles.js';
 
-const APP_BUILD = 155;
+const APP_BUILD = 156;
 const modules = [
   ['dashboard', 'Dashboard'],
   ['credits', 'Credits'],
@@ -27,7 +28,8 @@ const modules = [
   ['summary', 'Daily Summary'],
   ['delta', 'Delta'],
   ['people', 'People'],
-  ['my-profile', 'My profile']
+  ['my-profile', 'My profile'],
+  ['outlet-modules','Café modules']
 ];
 
 function shiftIsoDate(iso, days) {
@@ -126,6 +128,9 @@ export async function renderApp(root, supabase) {
     }
     profile.admin_scope=scope;
   }
+  const {data:moduleOutlets,error:moduleError}=await supabase.from('outlets').select('id,name,enabled_modules').order('id');
+  if(moduleError){root.innerHTML='<div class="card"><h2>Unable to load café modules</h2><button id="retryModules" class="primary">Retry</button></div>';root.querySelector('#retryModules').onclick=()=>renderApp(root,supabase);return;}
+  profile.module_outlets=profile.access_class==='ADMIN'?allowedAdminOutlets(profile,moduleOutlets):(moduleOutlets||[]).filter(o=>Number(o.id)===Number(profile.outlet_id));
   applyTheme(profile.outlets);
   renderWorkspace(root, supabase, profile);
 }
@@ -144,7 +149,7 @@ async function renderLogin(root, supabase) {
       <section class="login-card">
         ${reloadButton}
         <div class="login-art" aria-hidden="true"><img src="/chaitracker/login-art.svg" alt=""></div>
-        <div class="brand-lockup"><div class="brand-mark"><img src="/chaitracker/icons/favicon.svg?v=155" alt="" width="44" height="44"></div><div><div class="login-brand">CafeTracker</div><div class="login-subtitle">Your café. Your day. · Build ${APP_BUILD}</div></div></div>
+        <div class="brand-lockup"><div class="brand-mark"><img src="/chaitracker/icons/favicon.svg?v=156" alt="" width="44" height="44"></div><div><div class="login-brand">CafeTracker</div><div class="login-subtitle">Your café. Your day. · Build ${APP_BUILD}</div></div></div>
         <div id="login-picker">
           <div class="login-mode-tabs"><button type="button" class="active" data-login-mode="staff">Staff</button><button type="button" data-login-mode="admin">Admin</button></div>
           <div class="login-step" id="login-cafe-step"><label>Café</label><select id="outlet-select"><option value="">Select your café</option>${(outlets||[]).map(o=>`<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('')}</select></div>
@@ -283,10 +288,10 @@ function canSelectAdminOutlet(profile,outletId) {
 }
 function renderWorkspace(root, supabase, profile) {
   const outletContextKey='cafetracker.adminOutlet';
-  if(profile.access_class==='ADMIN'){const saved=localStorage.getItem(outletContextKey);profile.context_outlet_id=saved&&saved!=='all'&&canSelectAdminOutlet(profile,saved)?Number(saved):null;}
+  if(profile.access_class==='ADMIN'){const saved=localStorage.getItem(outletContextKey);profile.context_outlet_id=saved&&saved!=='all'&&canSelectAdminOutlet(profile,saved)?Number(saved):(profile.module_outlets?.length===1?Number(profile.module_outlets[0].id):null);}
   const isAdmin = profile.access_class === 'ADMIN';
-  const visibleModules = modules.filter(([id]) => hasModuleAccess(profile,id));
-  const landing = visibleModules.find(([id])=>id===(isAdmin?'dashboard':'attendance'))?.[0]||visibleModules[0]?.[0];
+  const visibleModules = modules.filter(([id]) => id==='outlet-modules'?profile.is_super_user:hasModuleAccess(profile,id));
+  const landing = visibleModules.find(([id])=>id===(isAdmin?'dashboard':'attendance'))?.[0]||'attendance';
 
   root.innerHTML = `
     <div class="app-shell">
@@ -308,7 +313,7 @@ function renderWorkspace(root, supabase, profile) {
       <div id="drawer-scrim" class="drawer-scrim" hidden></div>
       <aside id="app-drawer" class="app-drawer" aria-hidden="true">
         <div class="drawer-head"><div><div class="drawer-brand">CafeTracker</div><div class="drawer-caption">${isAdmin?'Administration':'Your workspace'}</div></div><button id="drawer-close" class="nav-icon-button" aria-label="Close menu">${icon('close',22)}</button></div>
-        <nav class="drawer-nav">${modules.map(([id,label])=>`<button class="drawer-item" data-module="${id}" ${hasModuleAccess(profile,id)?'':'hidden'}><span class="drawer-item-icon">${icon(id,21)}</span><span>${label}</span><span class="drawer-chevron">›</span></button>`).join('')}</nav>
+        <nav class="drawer-nav">${modules.map(([id,label])=>`<button class="drawer-item" data-module="${id}" ${(id==='outlet-modules'?profile.is_super_user:hasModuleAccess(profile,id))?'':'hidden'}><span class="drawer-item-icon">${icon(id,21)}</span><span>${label}</span><span class="drawer-chevron">›</span></button>`).join('')}</nav>
         <div class="drawer-footer"><span class="outlet-dot"></span><div><strong>${escapeHtml(profile.outlets?.name || (isAdmin?'All cafés':'CafeTracker'))}</strong><small>${escapeHtml(profile.name)}</small></div></div>
       </aside>
       <main class="content app-content"><section id="module-view" class="card module-view"></section></main>
@@ -316,7 +321,7 @@ function renderWorkspace(root, supabase, profile) {
 
   const drawer=root.querySelector('#app-drawer'),scrim=root.querySelector('#drawer-scrim'),view=root.querySelector('#module-view');
   let currentModule=landing;
-  if(isAdmin){const desktopSel=root.querySelector('#global-outlet'),mobileSel=root.querySelector('#mobile-global-outlet');supabase.from('outlets').select('id,name,theme_key,theme_color').order('id').then(({data})=>{data=allowedAdminOutlets(profile,data);for(const sel of [desktopSel,mobileSel]){(data||[]).forEach(o=>sel.insertAdjacentHTML('beforeend',`<option value="${o.id}">${escapeHtml(o.name)}</option>`));sel.value=profile.context_outlet_id?String(profile.context_outlet_id):'all';}if(profile.context_outlet_id){const o=(data||[]).find(x=>Number(x.id)===profile.context_outlet_id);if(o)applyTheme(o);}const change=sel=>{localStorage.setItem(outletContextKey,sel.value);profile.context_outlet_id=sel.value==='all'?null:Number(sel.value);desktopSel.value=sel.value;mobileSel.value=sel.value;const o=(data||[]).find(x=>Number(x.id)===profile.context_outlet_id);applyTheme(o||null);openModule(currentModule);};desktopSel.onchange=()=>change(desktopSel);mobileSel.onchange=()=>change(mobileSel);});}
+  if(isAdmin){const desktopSel=root.querySelector('#global-outlet'),mobileSel=root.querySelector('#mobile-global-outlet');supabase.from('outlets').select('id,name,theme_key,theme_color').order('id').then(({data})=>{data=allowedAdminOutlets(profile,data);for(const sel of [desktopSel,mobileSel]){(data||[]).forEach(o=>sel.insertAdjacentHTML('beforeend',`<option value="${o.id}">${escapeHtml(o.name)}</option>`));sel.value=profile.context_outlet_id?String(profile.context_outlet_id):'all';}if(profile.context_outlet_id){const o=(data||[]).find(x=>Number(x.id)===profile.context_outlet_id);if(o)applyTheme(o);}const change=sel=>{localStorage.setItem(outletContextKey,sel.value);profile.context_outlet_id=sel.value==='all'?null:Number(sel.value);desktopSel.value=sel.value;mobileSel.value=sel.value;const o=(data||[]).find(x=>Number(x.id)===profile.context_outlet_id);applyTheme(o||null);openModule(hasModuleAccess(profile,currentModule)||currentModule==='outlet-modules'?currentModule:'attendance');};desktopSel.onchange=()=>change(desktopSel);mobileSel.onchange=()=>change(mobileSel);});}
   const openDrawer=()=>{drawer.classList.add('open');drawer.setAttribute('aria-hidden','false');scrim.hidden=false;requestAnimationFrame(()=>scrim.classList.add('show'));};
   const closeDrawer=()=>{drawer.classList.remove('open');drawer.setAttribute('aria-hidden','true');scrim.classList.remove('show');setTimeout(()=>{scrim.hidden=true;},180);};
   const openModule=async (module,options={})=>{
@@ -335,8 +340,11 @@ function renderWorkspace(root, supabase, profile) {
         localStorage.removeItem(outletContextKey);renderWorkspace(root,supabase,profile);return;
       }
     }
-    root.querySelectorAll('.drawer-item').forEach(b=>b.hidden=!hasModuleAccess(profile,b.dataset.module));
-    if(!module||!hasModuleAccess(profile,module)){closeDrawer();view.innerHTML='<h2>No access</h2><p class="section-help">Ask an administrator to enable this module in your Access tab.</p>';return;}
+    const {data:moduleOutlets,error:moduleError}=await supabase.from('outlets').select('id,name,enabled_modules').order('id');
+    if(moduleError){view.innerHTML='<p class="form-error">Unable to check café modules. Retry.</p>';return;}
+    profile.module_outlets=isAdmin?allowedAdminOutlets(profile,moduleOutlets):(moduleOutlets||[]).filter(o=>Number(o.id)===Number(profile.outlet_id));
+    root.querySelectorAll('.drawer-item').forEach(b=>b.hidden=!(b.dataset.module==='outlet-modules'?profile.is_super_user:hasModuleAccess(profile,b.dataset.module)));
+    if(!module||!(module==='outlet-modules'?profile.is_super_user:hasModuleAccess(profile,module))){closeDrawer();view.innerHTML='<h2>No access</h2><p class="section-help">Ask an administrator to enable this module in your Access tab.</p>';return;}
     let checkinNotice=false;
     if(profile.access_class!=='ADMIN'&&!['attendance','my-profile'].includes(module)){
       const {data,error}=await supabase.rpc('get_photo_checkin_status');
@@ -348,7 +356,7 @@ function renderWorkspace(root, supabase, profile) {
   };
   root.addEventListener('app:navigate',event=>{const outletId=Number(event.detail.outletId);if(isAdmin&&outletId&&!canSelectAdminOutlet(profile,outletId))return;if(isAdmin&&outletId){profile.context_outlet_id=outletId;localStorage.setItem(outletContextKey,String(outletId));for(const select of root.querySelectorAll('#global-outlet,#mobile-global-outlet'))select.value=String(outletId);}openModule(event.detail.module,{staffId:event.detail.staffId});});
   root.querySelector('#drawer-open').onclick=openDrawer;root.querySelector('#drawer-close').onclick=closeDrawer;scrim.onclick=closeDrawer;
-  root.querySelector('#brand-home').onclick=()=>openModule(landing);
+  root.querySelector('#brand-home').onclick=()=>openModule(hasModuleAccess(profile,'dashboard')?'dashboard':'attendance');
   root.querySelector('#myProfilePicture')?.addEventListener('click',async()=>{try{await editProfilePhoto(supabase,profile);}catch(error){alert(error.message);}});
   root.querySelector('#logout').addEventListener('click',async()=>{await supabase.auth.signOut();await renderApp(root,supabase);});
   root.querySelectorAll('.drawer-item').forEach(button=>button.addEventListener('click',()=>openModule(button.dataset.module)));
@@ -356,13 +364,14 @@ function renderWorkspace(root, supabase, profile) {
   openModule(landing);
 }
 async function loadModule(view, supabase, profile, module, options={}) {
-  if(!hasModuleAccess(profile,module)){view.innerHTML='<h2>Access unavailable</h2>';return;}
+  if(!(module==='outlet-modules'?profile.is_super_user:hasModuleAccess(profile,module))){view.innerHTML='<h2>Access unavailable</h2>';return;}
   view._businessDashboardRequest=null;
   view._cigaretteRequest=null;
   view._creditsRequest=null;view._creditsClosingRequest=null;
   view.innerHTML = '<div class="loading">Loading…</div>';
-  if(['dashboard','credits','salary','people','summary','my-profile','orders','purchase','cigarettes'].includes(module)){const {data,error}=await supabase.rpc('get_app_release');if(error||Number(data?.schema_build||0)<APP_BUILD){view.innerHTML='<h2>Update required</h2><p class="section-help">The database update is not ready yet. Please try again shortly.</p>';return;}}
+  if(['dashboard','credits','salary','people','summary','my-profile','orders','purchase','cigarettes','attendance','outlet-modules'].includes(module)){const {data,error}=await supabase.rpc('get_app_release');if(error||Number(data?.schema_build||0)<APP_BUILD){view.innerHTML='<h2>Update required</h2><p class="section-help">The database update is not ready yet. Please try again shortly.</p>';return;}}
 
+  if(module==='outlet-modules'){await renderOutletModules(view,supabase,profile);return;}
   if (module === 'cigarettes') { await renderCigarettes(view,supabase,profile); return; }
   if (module === 'credits') { await renderVendorCredits(view, supabase, profile); return; }
   if (module === 'dashboard') { await renderDashboard(view, supabase, profile); return; }
@@ -393,6 +402,20 @@ async function loadModule(view, supabase, profile, module, options={}) {
     <p class="muted">${copy}</p>
     <div class="coming-soon">Module foundation connected</div>
   `;
+}
+
+async function renderOutletModules(view,supabase,profile){
+  if(!profile.is_super_user)return;
+  const {data,error}=await supabase.from('outlets').select('id,name,enabled_modules').order('id');
+  if(error){view.textContent=error.message;return;}
+  view.innerHTML=`<h2>Café modules</h2><p class="section-help">Attendance, People and Salary stay available. Enable operational modules whenever a café is ready.</p>${data.map(o=>`<form class="summary-section outlet-module-form" data-outlet="${o.id}"><h3>${escapeHtml(o.name)}</h3><div class="form-grid">${OUTLET_DOMAINS.map(([id,label])=>`<label class="onboard-confirm"><input type="checkbox" name="${id}" ${o.enabled_modules?.[id]!==false?'checked':''}> ${escapeHtml(label)}</label>`).join('')}</div><button class="primary" type="submit">Save modules</button><p role="status"></p></form>`).join('')}`;
+  view.querySelectorAll('form').forEach(form=>form.onsubmit=async e=>{
+    e.preventDefault();const button=form.querySelector('button'),msg=form.querySelector('[role=status]');button.disabled=true;
+    const settings=Object.fromEntries(OUTLET_DOMAINS.map(([id])=>[id,form.elements[id].checked]));
+    const {error}=await supabase.rpc('set_outlet_modules',{p_outlet_id:Number(form.dataset.outlet),p_modules:settings});
+    msg.textContent=error?error.message:'Saved';button.disabled=false;
+    if(!error){const outlet=profile.module_outlets.find(o=>Number(o.id)===Number(form.dataset.outlet));if(outlet)outlet.enabled_modules=settings;}
+  });
 }
 
 async function renderDashboard(view, supabase, profile) {
@@ -427,6 +450,9 @@ async function renderDailySummary(view, supabase, profile, opts={}) {
   ]);
   const {data:nextSummary}=isPastDay?await supabase.from('daily_summaries').select('business_date,opening_cash_system').eq('outlet_id',outletId).gt('business_date',businessDate).order('business_date',{ascending:true}).limit(1).maybeSingle():{data:null};
   if(advanceError){view.innerHTML='<h2>Daily Summary unavailable</h2><p class="form-error">'+escapeHtml(advanceError.message||'Could not reconcile advance payouts. Please retry.')+'</p>';return;}
+  const {data:paidOt,error:otError}=await supabase.rpc('get_summary_overtime',{p_outlet_id:outletId,p_business_date:businessDate});
+  if(otError){view.innerHTML='<h2>Daily Summary unavailable</h2><p class="form-error">'+escapeHtml(otError.message)+'</p>';return;}
+  const cashOt=(paidOt||[]).filter(t=>t.mode==='Cash').reduce((sum,t)=>sum+Number(t.amount),0);
   const paidAdvances=(advances||[]).filter(a=>a.status==='PAID'&&a.business_date===businessDate);
   const pendingAdvances=(advances||[]).filter(a=>a.status==='APPROVED');
   const advanceName=id=>(staff||[]).find(s=>Number(s.id)===Number(id))?.name||'Staff #'+id;
@@ -498,7 +524,9 @@ async function renderDailySummary(view, supabase, profile, opts={}) {
         <div class="summary-section-title"><span></span><h3>Staff payments</h3></div>
         <div id="staffRows"></div>
         <button id="addStaff" class="summary-add" type="button">＋ Add staff payment</button>
-        <div class="advance-summary-list"><strong>Approved advances · recorded separately</strong>
+        <div class="advance-summary-list"><strong>Daily overtime · recorded separately</strong>
+          ${(paidOt||[]).length?paidOt.map(t=>`<div class="salary-line"><span>${escapeHtml(t.staff_name)} · ${escapeHtml(t.mode)}</span><strong>${money(t.amount)}</strong></div>`).join(''):'<p class="section-help">No overtime paid.</p>'}
+        </div><div class="advance-summary-list"><strong>Approved advances · recorded separately</strong>
           ${paidAdvances.length?paidAdvances.map(a=>`<div class="salary-line"><span>${escapeHtml(advanceName(a.staff_id))} · Paid ${escapeHtml(a.mode)} · salary repayment</span><strong>${money(a.amount)}</strong></div>`).join(''):'<p class="section-help">No advances paid on this day.</p>'}
           ${pendingAdvances.length?`<p class="section-help">${pendingAdvances.length} approved request(s) awaiting payout. They do not affect cash or salary yet.</p>`:''}
         </div>
@@ -536,7 +564,7 @@ async function renderDailySummary(view, supabase, profile, opts={}) {
     const cashExpenses=[...view.querySelectorAll('#expenseRows .summary-entry-row')].reduce((sum,r)=>sum+(r.querySelector('.row-mode')?.value==='Cash'?Number(r.querySelector('.e-amt')?.value||0):0),0);
     const cashVendors=[...view.querySelectorAll('#vendorRows .summary-entry-row')].reduce((sum,r)=>sum+(r.querySelector('.row-mode')?.value==='Cash'?Number(r.querySelector('.v-amt')?.value||0):0),0);
     const cashStaff=[...view.querySelectorAll('#staffRows .summary-entry-row')].reduce((sum,r)=>sum+(r.querySelector('.row-mode')?.value==='Cash'?Number(r.querySelector('.p-amt')?.value||0):0),0);
-    const expected=n('sOpen')+n('sCash')-cashExpenses-cashVendors-cashStaff-cashAdvances;
+    const expected=n('sOpen')+n('sCash')-cashExpenses-cashVendors-cashStaff-cashAdvances-cashOt;
     const diff=n('sPhysical')-expected,openDiff=n('sOpen')-systemOpening;
     view.querySelector('#netSale').textContent=money(net);view.querySelector('#expectedCash').textContent=money(expected);view.querySelector('#cashDiff').textContent=money(Math.abs(diff));
     const dc=view.querySelector('#differenceCard');dc.classList.toggle('negative',diff<0);dc.classList.toggle('positive',diff>0);
@@ -639,7 +667,7 @@ async function renderDailySummary(view, supabase, profile, opts={}) {
     const expenseTotal=expenses.reduce((a,x)=>a+Number(x.amount||0),0);
     const vendorTotal=vendorPayouts.reduce((a,x)=>a+Number(x.amount||0),0);
     const staffTotal=staffPayouts.reduce((a,x)=>a+Number(x.amount||0),0);
-    const cashOut=[...expenses,...vendorPayouts,...staffPayouts].filter(x=>x.mode==='Cash').reduce((a,x)=>a+Number(x.amount||0),cashAdvances);
+    const cashOut=[...expenses,...vendorPayouts,...staffPayouts].filter(x=>x.mode==='Cash').reduce((a,x)=>a+Number(x.amount||0),cashAdvances+cashOt);
     const lines=['*DAILY SUMMARY — '+outlet.name.toUpperCase()+'*',displayDate,'Saved by '+profile.name,'','*SALES*','Cash — '+fmt(n('sCash')),'UPI — '+fmt(n('sUpi'))];
     if(n('sSwGross')||n('sSwPay'))lines.push('Swiggy — '+fmt(n('sSwGross'))+' · Payout '+fmt(n('sSwPay')));
     if(n('sZoGross')||n('sZoPay'))lines.push('Zomato — '+fmt(n('sZoGross'))+' · Payout '+fmt(n('sZoPay')));
@@ -650,6 +678,7 @@ async function renderDailySummary(view, supabase, profile, opts={}) {
     lines.push('','*VENDOR PAYMENTS*');
     if(vendorPayouts.length){lines.push(...vendorPayouts.map(x=>x.vendor_name+' — '+fmt(x.amount)+' · '+x.mode),'*Total Vendor Payments — '+fmt(vendorTotal)+'*');}else lines.push('None');
     if(staffPayouts.length)lines.push('','*STAFF PAYMENTS*',...staffPayouts.map(x=>x.staff_name+' — '+x.payout_type+' · '+fmt(x.amount)+' · '+x.mode),'*Total Staff Payments — '+fmt(staffTotal)+'*');
+    if((paidOt||[]).length)lines.push('','*DAILY OVERTIME*',...paidOt.map(x=>x.staff_name+' — '+fmt(x.amount)+' · '+x.mode));
     if(paidAdvances.length)lines.push('','*PAID STAFF ADVANCES*',...paidAdvances.map(x=>advanceName(x.staff_id)+' — '+fmt(x.amount)+' · '+x.mode));
     lines.push('','*CASH POSITION*','Opening Cash — '+fmt(systemOpening),'Cash Sales — '+fmt(n('sCash')),'Cash Out — '+fmt(cashOut),'Expected Cash — '+fmt(expected),'Physical Cash — '+fmt(physical),'',cashDiff<0?'🔴 *SHORT — '+fmt(Math.abs(cashDiff))+'*':cashDiff>0?'🟠 *EXCESS — '+fmt(cashDiff)+'*':'🟢 *MATCHED*','','_CafeTracker · '+displayDate+'_');
     const text=lines.join('\n');
@@ -1323,7 +1352,7 @@ async function renderOwnerSalaryProcessor(view,supabase,profile,userRow,staff,se
       loanRemaining=Number(saved.loan_remaining??current?.loan_remaining??Math.max(0,priorLoan-Number(saved.loan_deduct_this_month??current?.loan_deduct_this_month??estimate.loan_deduction??0))),
       baseAbsenceDed=Number(saved.absent_deduction??current?.absent_deduction??payrollAbsenceDeduction(basic,absent,periodDays)),
       halfDayDed=Number(saved.half_day_deduction??(legacyRecord?0:Math.round(halfDays*basic/60))),
-      baseLateDed=Number(saved.late_penalty??current?.late_penalty??latePenaltyFromHours(basic,lateHours)),
+      baseLateDed=Number(saved.late_penalty??current?.late_penalty??latePenaltyFromHours(basic,lateHours,Number(estimate.hourly_rate)>0?Number(estimate.daily_rate)/Number(estimate.hourly_rate):12)),
       autoAbsenceDed=saved.absence_deduction_manual===true?'false':'true',
       autoLateDed=saved.late_penalty_manual===true?'false':'true',
       extraEarnings=Array.isArray(saved.extra_earnings)?saved.extra_earnings:[],
@@ -1387,7 +1416,7 @@ async function renderOwnerSalaryProcessor(view,supabase,profile,userRow,staff,se
     const updateAutoHolidayPay=()=>{if(form.elements.holiday_pay.dataset.auto!=='false')form.elements.holiday_pay.value=Math.round(num(form,'holiday_days')*num(form,'basic_salary')/SALARY_DAY_DIVISOR);};
     const updateAutoHoliday=()=>{if(form.elements.holiday_days.dataset.auto!=='false')form.elements.holiday_days.value=holidayDutyDays(num(form,'absent_days'));updateAutoHolidayPay();};
     const updateAutoHalfDay=()=>{if(form.elements.half_day_deduction.dataset.auto!=='false')form.elements.half_day_deduction.value=Math.round(num(form,'half_days')*num(form,'basic_salary')/(SALARY_DAY_DIVISOR*2));};
-    const updateAutoLate=()=>{if(form.elements.late_penalty.dataset.auto!=='false')form.elements.late_penalty.value=latePenaltyFromHours(num(form,'basic_salary'),num(form,'late_hours'));};
+    const updateAutoLate=()=>{if(form.elements.late_penalty.dataset.auto!=='false')form.elements.late_penalty.value=latePenaltyFromHours(num(form,'basic_salary'),num(form,'late_hours'),Number(estimate.hourly_rate)>0?Number(estimate.daily_rate)/Number(estimate.hourly_rate):12);};
     const useLastPaidBasic=panel.querySelector('#useLastPaidBasic');
     const syncPaidBasicButton=()=>{if(useLastPaidBasic)useLastPaidBasic.hidden=form.elements.basic_salary.value!==''&&Number(form.elements.basic_salary.value)===paidBasic;};
     if(useLastPaidBasic)useLastPaidBasic.onclick=()=>{
@@ -1543,7 +1572,7 @@ async function renderAttendance(view, supabase, profile,selectedStaffId=null) {
       <div class="attendance-workspace-toggle"><button type="button" class="active" data-att-view="attendance">Attendance</button><button type="button" data-att-view="leave">Leave</button></div>
       <div id="attendancePanel">
       <div class="attendance-home-context"><div><span class="eyebrow">Today</span><strong id="attendanceTodayContext">Loading café day…</strong><small id="attendanceActionContext">Checking attendance status…</small></div></div>
-      ${!isOwner?`<section class="attendance-checkin attendance-primary-action"><div><strong id="staffAttendanceStatus">Ready to check in</strong><span id="staffAttendanceHint">Take a photo to mark today’s attendance.</span></div><input id="attendancePhoto" type="file" accept="image/jpeg,image/png" capture="user" hidden><button id="checkinBtn" class="primary" type="button">Take photo & check in</button><p id="checkinMsg" class="summary-inline-status" hidden></p></section>`:''}
+      ${!isOwner?`<section class="attendance-checkin attendance-primary-action"><div><strong id="staffAttendanceStatus">Ready to check in</strong><span id="staffAttendanceHint">Take a photo to mark today’s attendance.</span></div><input id="attendancePhoto" type="file" accept="image/jpeg,image/png" capture="user" hidden><div id="earlyDutyOption" hidden><label>Duty type<select id="earlyDutyType"><option value="regular">Regular duty</option><option value="catering">Catering duty</option></select></label></div><button id="checkinBtn" class="primary" type="button" disabled>Take photo & check in</button><button id="attendanceEndBtn" class="secondary" type="button" hidden>End shift</button><p id="checkinMsg" class="summary-inline-status" hidden></p></section>`:''}
       <div class="summary-title-row attendance-heading"><div><span class="eyebrow">${isAdmin?'Workforce':'History'}</span><h2>Attendance</h2><p id="attendanceContext">Today’s attendance</p></div><span class="summary-state" id="attendanceState">Loading…</span></div>
 
       <section class="attendance-filter-bar"><div class="attendance-tabs"><button data-range="today" class="${filter==='today'?'active':''}">Today</button><button data-range="yesterday" class="${filter==='yesterday'?'active':''}">Yesterday</button><button data-range="month" class="${filter==='month'?'active':''}">Monthly</button></div><div id="monthPickerWrap" class="attendance-month-navigation" ${filter==='month'?'':'hidden'}><button id="attPreviousMonth" class="ghost" type="button" aria-label="Previous month">‹</button><label class="summary-label attendance-month"><span>Month</span><select id="attMonth">${attendanceMonthOptions()}</select></label><button id="attNextMonth" class="ghost" type="button" aria-label="Next month" ${selectedMonth===monthKey?'disabled':''}>›</button></div></section>
@@ -1663,12 +1692,16 @@ async function renderAttendance(view, supabase, profile,selectedStaffId=null) {
   const refresh=async()=>{
     const request=++attendanceRequest;
     const[startDate,endDate]=dateRange();view.querySelector('#attendanceState').textContent='Loading…';
-    const{data,error}=await supabase.rpc('get_attendance_calendar',{p_outlet_id:outletId,p_staff_id:staffId||null,p_start_date:startDate,p_end_date:endDate});
+    const [{data,error},sessionResult]=await Promise.all([
+      supabase.rpc('get_attendance_calendar',{p_outlet_id:outletId,p_staff_id:staffId||null,p_start_date:startDate,p_end_date:endDate}),
+      supabase.rpc('get_attendance_sessions',{p_outlet_id:outletId,p_staff_id:staffId||null,p_start:startDate,p_end:endDate})
+    ]);
+    const sessions=new Map((sessionResult.data||[]).map(x=>[x.staff_id+':'+x.date,x]));
     if(request!==attendanceRequest||!view.querySelector('#attendanceList'))return;
-    if(error){view.querySelector('#attendanceList').innerHTML=`<p class="form-error">${escapeHtml(error.message)}</p>`;view.querySelector('#attendanceState').textContent='Error';return;}
+    if(error||sessionResult.error){view.querySelector('#attendanceList').innerHTML=`<p class="form-error">${escapeHtml((error||sessionResult.error).message)}</p>`;view.querySelector('#attendanceState').textContent='Error';return;}
     let attendanceAvatars=new Map();try{attendanceAvatars=await loadStaffAvatars(supabase,[...new Set((data||[]).map(r=>Number(r.staff_id)))]);}catch(error){console.warn(error.message);}
     if(request!==attendanceRequest||!view.querySelector('#attendanceList'))return;
-    const rows=data||[],counts={present:rows.filter(r=>['PRESENT','LATE','HALF_DAY','NEEDS_REVIEW'].includes(r.status)).length,late:rows.filter(r=>['LATE','HALF_DAY'].includes(r.status)&&Number(r.late_mins)>0).length,lateMins:rows.reduce((a,r)=>a+Number(r.late_mins||0),0),absent:rows.filter(r=>r.status==='ABSENT').length,leave:rows.filter(r=>r.status==='LEAVE').length,missing:rows.filter(r=>r.status==='NOT_CHECKED_IN').length,half:rows.filter(r=>['HALF_DAY','HALF_DAY_LEAVE'].includes(r.status)).length};
+    const rows=(data||[]).map(r=>({...r,session:sessions.get(r.staff_id+':'+r.attendance_date)})),counts={present:rows.filter(r=>['PRESENT','LATE','HALF_DAY','NEEDS_REVIEW'].includes(r.status)).length,late:rows.filter(r=>['LATE','HALF_DAY'].includes(r.status)&&Number(r.late_mins)>0).length,lateMins:rows.reduce((a,r)=>a+Number(r.late_mins||0),0),absent:rows.filter(r=>r.status==='ABSENT').length,leave:rows.filter(r=>r.status==='LEAVE').length,missing:rows.filter(r=>r.status==='NOT_CHECKED_IN').length,half:rows.filter(r=>['HALF_DAY','HALF_DAY_LEAVE'].includes(r.status)).length};
     view.querySelector('#attendanceStats').innerHTML=`<div class="attendance-stats"><div><strong>${counts.present}</strong><span>Present</span></div><div><strong>${counts.late}</strong><span>Late</span></div>${filter==='month'?`<div><strong>${counts.absent}</strong><span>Absent</span></div><div><strong>${counts.leave}</strong><span>Leave</span></div><div><strong>${counts.half}</strong><span>Half-day</span></div><div><strong>${counts.lateMins}</strong><span>Late min</span></div>`:`<div><strong>${counts.missing}</strong><span>Not in</span></div><div><strong>${counts.absent}</strong><span>Absent</span></div>`}</div>`;
     const outletName=isOwner?((outlets||[]).find(x=>Number(x.id)===Number(outletId))?.name||'Café'):(profile.outlets?.name||'Café');
     const dayLabel=new Date(todayIST+'T12:00:00').toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short'});
@@ -1680,10 +1713,18 @@ async function renderAttendance(view, supabase, profile,selectedStaffId=null) {
     view.querySelector('#attendanceState').textContent=rows.length+(filter==='month'?' calendar rows':' staff');view.querySelector('#attendanceListTitle').textContent=filter==='month'?'View daily attendance':'Attendance';const recordsDisclosure=view.querySelector('#attendanceRecordsDisclosure');if(recordsDisclosure)recordsDisclosure.open=filter!=='month';
     const priority={NEEDS_REVIEW:0,ABSENT:1,NOT_CHECKED_IN:2,LATE:3,HALF_DAY:4,HALF_DAY_LEAVE:5,LEAVE:6,PRESENT:7,WEEKLY_OFF:8,UPCOMING:9};
     const ordered=[...rows].sort((a,b)=>filter==='month'?(a.attendance_date.localeCompare(b.attendance_date)||a.staff_name.localeCompare(b.staff_name)):((priority[a.status]??9)-(priority[b.status]??9)||a.staff_name.localeCompare(b.staff_name)));
-    view.querySelector('#attendanceList').innerHTML=ordered.length?ordered.map(r=>`<article class="attendance-row ${r.status==='NEEDS_REVIEW'?'attention':''}"><div class="attendance-main">${staffAvatar({id:r.staff_id,name:r.staff_name},{...attendanceAvatars.get(Number(r.staff_id)),checked_in:!!r.punch_time&&!(['ABSENT','LEAVE'].includes(r.status)),business_date:r.attendance_date},'small')}<div><div class="attendance-name">${escapeHtml(r.staff_name)}</div><div class="attendance-meta">${prettyDate(r.attendance_date)} · Shift ${prettyTime(r.shift_start)}</div></div></div><div class="attendance-result"><div class="attendance-time">${r.punch_time?prettyTime(r.punch_time):'—'}</div><span class="attendance-badge ${statusClass(r.status)}">${escapeHtml(statusLabel(r))}</span></div><div class="attendance-actions">${r.photo_url?'<button type="button" class="text-action photo-btn">View photo</button>':''}${isAdmin&&!r.is_future&&r.attendance_date<=todayIST&&(isOwner||(r.punch_time&&Number(r.staff_id)!==Number(userRow?.staff_id)&&r.photo_url&&r.attendance_date>=yesterday))?'<button type="button" class="text-action correct-btn">Correct</button>':''}</div></article>`).join(''):'<p class="section-help">No staff records for this period.</p>';
+    view.querySelector('#attendanceList').innerHTML=ordered.length?ordered.map(r=>`<article class="attendance-row ${r.status==='NEEDS_REVIEW'?'attention':''}"><div class="attendance-main">${staffAvatar({id:r.staff_id,name:r.staff_name},{...attendanceAvatars.get(Number(r.staff_id)),checked_in:r.session?r.session.state==='on_duty':!!r.punch_time&&!(['ABSENT','LEAVE'].includes(r.status)),business_date:r.attendance_date},'small')}<div><div class="attendance-name">${escapeHtml(r.staff_name)}</div><div class="attendance-meta">${prettyDate(r.attendance_date)} · Shift ${prettyTime(r.shift_start)}</div></div></div><div class="attendance-result"><div class="attendance-time">${r.punch_time?prettyTime(r.punch_time):'—'}</div><span class="attendance-badge ${statusClass(r.status)}">${escapeHtml(statusLabel(r))}</span></div><div class="attendance-actions">${r.photo_url?'<button type="button" class="text-action photo-btn">View photo</button>':''}${isAdmin&&!r.session&&!r.is_future&&r.attendance_date<=todayIST&&(isOwner||(r.punch_time&&Number(r.staff_id)!==Number(userRow?.staff_id)&&r.photo_url&&r.attendance_date>=yesterday))?'<button type="button" class="text-action correct-btn">Correct</button>':''}</div>${r.session?attendanceSessionHtml(r.session,isOwner):''}</article>`).join(''):'<p class="section-help">No staff records for this period.</p>';
     bindAvatarImages(view);
-    [...view.querySelectorAll('.attendance-row')].forEach((el,i)=>{const r=ordered[i];el.querySelector('.photo-btn')?.addEventListener('click',()=>openPhoto(r.photo_url));el.querySelector('.correct-btn')?.addEventListener('click',()=>correctRow(r));});
-    if(!isOwner){const {data,error}=await supabase.rpc('get_photo_checkin_status'),btn=view.querySelector('#checkinBtn'),status=view.querySelector('#staffAttendanceStatus'),hint=view.querySelector('#staffAttendanceHint');const checked=!!data?.checked_in;btn.disabled=checked||!!error;btn.textContent=checked?'Checked in · '+prettyTime(data.punch_time):'Take photo & check in';status.textContent=error?'Check-in status unavailable':checked?'Checked in':'Not checked in';hint.textContent=error?error.message:checked?'Today’s attendance is recorded.':'Take a photo to mark today’s attendance. Shift: '+prettyTime(data?.shift_start);}
+    [...view.querySelectorAll('.attendance-row')].forEach((el,i)=>{const r=ordered[i];el.querySelector('.photo-btn')?.addEventListener('click',()=>openPhoto(r.photo_url));el.querySelector('.correct-btn')?.addEventListener('click',()=>correctRow(r));if(r.session)bindAttendanceSession(el,r.session,supabase,openPhoto,refresh);});
+    if(!isOwner){const {data,error}=await supabase.rpc('get_photo_checkin_status'),btn=view.querySelector('#checkinBtn'),status=view.querySelector('#staffAttendanceStatus'),hint=view.querySelector('#staffAttendanceHint'),end=view.querySelector('#attendanceEndBtn');
+      const state=data?.state||'not_in';btn.dataset.state=state;btn.disabled=!!error||['legacy','completed'].includes(state);
+      btn.textContent=({on_duty:'Check out · take a break',break:'Take photo & recheck in',completed:'Shift completed',legacy:'Checked in',not_in:'Take photo & check in'})[state];
+      status.textContent=error?'Check-in status unavailable':({on_duty:'On duty',break:'On break',completed:'Shift completed',legacy:'Checked in',not_in:'Not checked in'})[state];
+      hint.textContent=error?error.message:state==='legacy'?'Recorded before session tracking.':state==='not_in'?'Shift: '+prettyTime(data?.shift_start):'Café closing: '+attendanceClock(data?.close_at);
+      end.hidden=!!error||!['break','on_duty'].includes(state);end.disabled=false;
+      view.querySelector('#earlyDutyOption').hidden=!!error||!data?.early_option;
+      if(!data?.early_option)view.querySelector('#earlyDutyType').value='regular';
+    }
   };
 
   view.querySelectorAll('[data-att-view]').forEach(btn=>btn.onclick=()=>{const leave=btn.dataset.attView==='leave';view.querySelectorAll('[data-att-view]').forEach(b=>b.classList.toggle('active',b===btn));view.querySelector('#attendancePanel').hidden=leave;view.querySelector('#leavePanel').hidden=!leave;});
@@ -1703,14 +1744,23 @@ async function renderAttendance(view, supabase, profile,selectedStaffId=null) {
   view.querySelector('#attNextMonth').onclick=()=>moveMonth(1);
   if(!isOwner){
     const photo=view.querySelector('#attendancePhoto'),btn=view.querySelector('#checkinBtn'),msg=view.querySelector('#checkinMsg');
-    btn.onclick=()=>photo.click();
+    const end=view.querySelector('#attendanceEndBtn');
+    const checkout=async action=>{
+      if(action==='end'&&!confirm('End your shift for today? You cannot recheck in after final checkout.'))return;
+      btn.disabled=true;end.disabled=true;msg.hidden=true;
+      const {error}=await supabase.rpc('attendance_checkout',{p_action:action});
+      if(error){msg.textContent=error.message;msg.className='summary-inline-status bad';msg.hidden=false;btn.disabled=false;end.disabled=false;return;}
+      await refresh();await refreshStaffAvatarElements(supabase,[Number(userRow.staff_id)]);
+    };
+    end.onclick=()=>checkout('end');
+    btn.onclick=()=>btn.dataset.state==='on_duty'?checkout('break'):photo.click();
     photo.onchange=async()=>{
       const file=photo.files?.[0];if(!file||btn.disabled)return;
       btn.disabled=true;btn.textContent='Preparing selfie…';msg.hidden=true;
       let recorded=false;
       try{
         const prepared=await prepareAttendancePhoto(file),body=new FormData();
-        body.append('photo',prepared,'attendance.jpg');btn.textContent='Saving attendance…';
+        body.append('photo',prepared,'attendance.jpg');body.append('duty_type',view.querySelector('#earlyDutyType').value);btn.textContent='Saving attendance…';
         const{data,error}=await supabase.functions.invoke('chaitracker-attendance',{body});
         if(error||!data?.ok){
           let detail=data?.error;

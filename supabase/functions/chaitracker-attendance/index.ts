@@ -36,15 +36,17 @@ Deno.serve(async(req:Request)=>{
     if(accountError||!account?.active||account.deleted_at||!account.staff_id||account.access_class==='ADMIN')return reply(403,{error:'An active employee account linked to a staff profile is required.'});
     const {data:status,error:statusError}=await client.rpc('get_photo_checkin_status');
     if(statusError)throw statusError;
-    if(status?.checked_in)return reply(409,{error:'You are already checked in for this café day.'});
-    const form=await req.formData(),photo=form.get('photo');
+    if(status?.state? !['not_in','break'].includes(status.state):status?.checked_in)return reply(409,{error:'You cannot check in in the current attendance state.'});
+    const form=await req.formData(),photo=form.get('photo'),duty=form.get('duty_type')||'regular';
+    if(duty!=='regular'&&duty!=='catering')return reply(400,{error:'Invalid duty type.'});
+    if(duty==='catering'&&!status?.early_option)return reply(400,{error:'Catering duty is available only on early first check-in.'});
     if(!(photo instanceof File))return reply(400,{error:'Take a photo to check in.'});
     if(!photo.size||photo.size>5*1024*1024)return reply(400,{error:'Use a JPEG or PNG photo up to 5 MB.'});
     const extension=validatePhoto(new Uint8Array(await photo.arrayBuffer()),photo.type);
     const path=account.staff_id+'/'+status.business_date+'/'+crypto.randomUUID()+'.'+extension;
     const {error:uploadError}=await admin.storage.from('attendance-photos').upload(path,photo,{contentType:photo.type,upsert:false});
     if(uploadError)throw uploadError;uploaded=path;
-    const {data:attendance,error:recordError}=await admin.rpc('record_staff_photo_checkin',{p_user_id:account.id,p_photo_path:path});
+    const {data:attendance,error:recordError}=await admin.rpc('record_staff_photo_checkin',{p_user_id:account.id,p_photo_path:path,p_duty_type:duty});
     if(recordError)throw recordError;
     uploaded=null;return reply(200,{ok:true,attendance});
   }catch(error){
