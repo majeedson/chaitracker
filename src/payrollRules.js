@@ -18,8 +18,8 @@ export function salaryPeriodEnd(start,joiningDate) {
   return next.toISOString().slice(0,10);
 }
 
-export function latePenaltyFromHours(basic,hours) {
-  return Math.round(Math.max(0,Number(hours)||0)*Math.max(0,Number(basic)||0)/(SALARY_DAY_DIVISOR*SHIFT_HOURS));
+export function latePenaltyFromHours(basic,hours,shiftHours=SHIFT_HOURS) {
+  return Math.round(Math.max(0,Number(hours)||0)*Math.max(0,Number(basic)||0)/(SALARY_DAY_DIVISOR*shiftHours));
 }
 
 export function chargeableLateHours(minutes) {
