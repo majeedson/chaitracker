@@ -9,7 +9,7 @@ const root=new URL('../../',import.meta.url);
 const html=String.raw`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/src/styles.css"><style>body{margin:0;padding:14px;min-width:0}main{max-width:900px;margin:auto;min-width:0}</style></head><body><main class="module-view card"><div class="attendance-page attendance-admin"><section class="summary-section"><details class="attendance-records" open><summary>Attendance</summary><div id="attendanceList"></div></details></section></div></main><script id="result" type="application/json"></script><script type="module">
 import {attendanceCardHtml,bindAttendanceSession} from '/src/attendanceSessions.js';
 import {staffAvatar} from '/src/staffAvatars.js';
-const now=Date.parse('2026-12-23T13:15:00+05:30');
+const now=Date.parse('2026-12-23T13:25:00+05:30');
 const base={id:1,state:'on_duty',required_minutes:600,compensate_duty:true,grace_minutes:15,arrival_late_mins:126,penalty_minutes:0,close_at:'2026-12-23T23:00:00+05:30',sessions:[{id:1,checked_in_at:'2026-12-23T13:06:00+05:30',photo_path:'test.jpg'}]};
 const row=(id,name,session,extra={})=>({staff_id:id,staff_name:name,status:'PRESENT',late_mins:0,photo_url:'photo.jpg',session,...extra});
 const rows=[
@@ -17,7 +17,8 @@ const rows=[
  row(2,'Hasan',{...base,id:2,state:'completed',completed_at:'2026-12-23T12:30:00+05:30',worked_minutes:77,break_minutes:0,arrival_late_mins:13,half_day:true,penalty_minutes:223,resumable_checkout:true,sessions:[{id:2,checked_in_at:'2026-12-23T11:13:00+05:30',checked_out_at:'2026-12-23T12:30:00+05:30',checkout_type:'end'}]},{status:'HALF_DAY',late_mins:223}),
  row(3,'Staff on break',{...base,id:3,state:'break',sessions:[{id:3,checked_in_at:'2026-12-23T11:00:00+05:30',checked_out_at:'2026-12-23T12:00:00+05:30',checkout_type:'break'}]}),
  row(4,'Overtime staff',{...base,id:4,state:'completed',worked_minutes:660,eligible_minutes:60,completed_at:'2026-12-23T23:00:00+05:30',auto_completed:true,resumable_checkout:false,sessions:[{id:4,checked_in_at:'2026-12-23T11:00:00+05:30',checked_out_at:'2026-12-23T23:00:00+05:30',checkout_type:'auto'}]}),
- row(5,'Not checked in staff',null,{status:'NOT_CHECKED_IN',photo_url:null})
+ row(5,'Not checked in staff',null,{status:'NOT_CHECKED_IN',photo_url:null}),
+ row(6,'Mehboob',{...base,id:6,sessions:[{checked_in_at:'2026-12-23T13:21:55+05:30'}]})
 ];
 const view=document.querySelector('main'),list=document.querySelector('#attendanceList'),states=[];
 const check=name=>{
@@ -30,7 +31,8 @@ try{
  cards.forEach((c,i)=>{if(rows[i].session)bindAttendanceSession(c,rows[i].session,{},()=>{},()=>{});});
  check('collapsed');
  if(cards[0].querySelector('.attendance-badge').textContent!=='On duty')throw Error('Wrong attendance state');
- if(!cards[0].querySelector('.attendance-meta').textContent.includes('Duty start 13:06')||!cards[0].querySelector('[data-duty-expected]').textContent.includes('23:00'))throw Error('Flexible duty start or projected checkout incorrect');
+ if(!cards[0].querySelector('.attendance-meta').textContent.includes('Duty start 13:06')||cards[0].querySelector('[data-duty-expected]'))throw Error('Flexible duty start or unexpected checkout forecast');
+ if(cards[5].querySelector('[data-duty-late]').hidden||!cards[5].querySelector('[data-duty-late]').textContent.includes('22 min'))throw Error('Projected late badge missing');
  if(!cards[0].querySelector('.duty-session-details').hidden)throw Error('Details should be initially hidden');
  cards[0].querySelector('.duty-details-toggle').click();check('on-duty');
  cards[1].querySelector('.duty-details-toggle').click();cards[1].querySelector('.session-correction').closest('details').open=true;check('correction');
