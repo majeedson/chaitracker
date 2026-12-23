@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
-import {attendanceCardPresentation,attendanceCardHtml,attendanceSessionTotals,bindAttendanceSession,flexibleDutyPlan} from '../src/attendanceSessions.js';
+import {attendanceCardPresentation,attendanceCardHtml,attendanceSessionTotals,bindAttendanceSession,flexibleDutyPlan,refreshAttendanceProjection} from '../src/attendanceSessions.js';
 const now=Date.parse('2026-12-23T13:15:00+05:30');
 const base={id:1,state:'on_duty',required_minutes:600,compensate_duty:true,grace_minutes:15,arrival_late_mins:126,penalty_minutes:0,close_at:'2026-12-23T23:00:00+05:30',sessions:[{id:1,checked_in_at:'2026-12-23T13:06:00+05:30',photo_path:'test.jpg'}]};
 const row=(session=base,extra={})=>({staff_name:'Test Employee',status:'PRESENT',late_mins:0,photo_url:'photo.jpg',session,...extra});
@@ -75,4 +75,24 @@ test('flexible first check-in drives expected checkout; actual roster and fixed 
  assert.match(fixedDoc.querySelector('.attendance-meta').textContent,/Shift 11:00/);
  assert.match(fixedDoc.querySelector('.attendance-card-context').textContent,/Arrived 2h 6m late/);
  assert.equal(fixedDoc.querySelector('[data-duty-expected]'),null);
+});
+
+test('flexible late warning is separate from duty state and appears as soon as compensation is impossible',()=>{
+ const at=t=>Date.parse('2026-12-23T'+t+'+05:30');
+ const late={...base,sessions:[{checked_in_at:'2026-12-23T13:21:55+05:30'}]};
+ const doc=new JSDOM(attendanceCardHtml(row(late),{now:at('13:30:00'),shiftLabel:'11:00',punchLabel:'13:21'})).window.document;
+ const card=doc.querySelector('.attendance-row');
+ assert.match(card.querySelector('.attendance-meta').textContent,/Duty start 13:21/);
+ assert.equal(card.querySelector('.attendance-badge').textContent,'On duty');
+ assert.equal(card.querySelector('[data-duty-late]').hidden,false);
+ assert.equal(card.querySelector('[data-duty-late]').textContent,'Late · 22 min est.');
+ assert.equal(card.querySelector('[data-duty-forecast]'),null);
+ assert.equal(card.querySelector('[data-duty-expected]'),null);
+ const onBreak={...base,state:'break',sessions:[{checked_in_at:'2026-12-23T11:00:00+05:30',checked_out_at:'2026-12-23T13:00:00+05:30'}]};
+ const breakCard=new JSDOM(attendanceCardHtml(row(onBreak),{now:at('15:15:00')})).window.document.querySelector('.attendance-row');
+ assert.equal(breakCard.querySelector('[data-duty-late]').hidden,true);
+ refreshAttendanceProjection(breakCard,onBreak,at('15:16:00'));
+ assert.equal(breakCard.querySelector('[data-duty-late]').hidden,false);
+ assert.equal(breakCard.querySelector('[data-duty-late]').textContent,'Late · 16 min est.');
+ assert.equal(breakCard.querySelector('.attendance-badge').textContent,'On break');
 });

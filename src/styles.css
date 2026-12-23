@@ -1008,3 +1008,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(var(--accent-rgb,
  .attendance-card-footer .attendance-actions{gap:0 10px}
  .duty-session-content .form-grid{grid-template-columns:minmax(0,1fr)}
 }
+
+/* The projected shortfall is distinct from the live duty-state badge. */
+.attendance-projection{margin-top:4px}
+.attendance-projection[hidden]{display:none!important}
