@@ -1,23 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
-import {attendanceCardPresentation,attendanceCardHtml,attendanceSessionTotals,bindAttendanceSession} from '../src/attendanceSessions.js';
+import {attendanceCardPresentation,attendanceCardHtml,attendanceSessionTotals,bindAttendanceSession,flexibleDutyPlan} from '../src/attendanceSessions.js';
 const now=Date.parse('2026-12-23T13:15:00+05:30');
 const base={id:1,state:'on_duty',required_minutes:600,compensate_duty:true,grace_minutes:15,arrival_late_mins:126,penalty_minutes:0,close_at:'2026-12-23T23:00:00+05:30',sessions:[{id:1,checked_in_at:'2026-12-23T13:06:00+05:30',photo_path:'test.jpg'}]};
 const row=(session=base,extra={})=>({staff_name:'Test Employee',status:'PRESENT',late_mins:0,photo_url:'photo.jpg',session,...extra});
 test('flexible arrival, actual work and penalty are distinct; grace includes minute 15',()=>{
  const p=attendanceCardPresentation(row(),now);
- assert.equal(p.label,'On duty');assert.equal(p.arrival,'Arrived 2h 6m late');assert.equal(p.outcome,'');
+ assert.equal(p.label,'On duty');assert.equal(p.arrival,'');assert.equal(p.outcome,'');assert.equal(p.plan.finishLabel,'23:00');assert.equal(p.plan.shortfall,6);assert.equal(p.plan.warning,false);
  assert.deepEqual(p.totals,{required:600,worked:9,break:0,remaining:591});
- assert.equal(attendanceCardPresentation(row({...base,arrival_late_mins:15}),now).arrival,'Arrived on time');
- assert.equal(attendanceCardPresentation(row({...base,arrival_late_mins:16}),now).arrival,'Arrived 16m late');
+ assert.equal(attendanceCardPresentation(row({...base,compensate_duty:false,arrival_late_mins:15}),now).arrival,'Arrived on time');
+ assert.equal(attendanceCardPresentation(row({...base,compensate_duty:false,arrival_late_mins:16}),now).arrival,'Arrived 16m late');
  const fixed=attendanceCardPresentation(row({...base,compensate_duty:false,required_minutes:720,arrival_late_mins:30},{status:'LATE',late_mins:30}),now);
  assert.equal(fixed.label,'On duty');assert.equal(fixed.outcome,'30m arrival penalty');
 });
 test('completed or provisional checkout uses recorded half-day, penalty, duty and OT, never labels shortfall as arrival lateness',()=>{
  const finished={...base,state:'completed',completed_at:'2026-12-23T12:30:00+05:30',arrival_late_mins:13,worked_minutes:77,break_minutes:0,half_day:true,penalty_minutes:223,resumable_checkout:true};
  const p=attendanceCardPresentation(row(finished,{status:'HALF_DAY',late_mins:223}),now);
- assert.equal(p.label,'Checked out');assert.equal(p.arrival,'Arrived on time');assert.equal(p.outcome,'Half-day · 3h 43m penalty');assert.equal(p.provisional,true);assert.equal(p.totals.remaining,523);
+ assert.equal(p.label,'Checked out');assert.equal(p.arrival,'');assert.equal(p.outcome,'Half-day · 3h 43m penalty');assert.equal(p.provisional,true);assert.equal(p.totals.remaining,523);
  assert.equal(attendanceCardPresentation(row({...finished,resumable_checkout:false}),now).provisional,false);
  assert.equal(attendanceCardPresentation(row(finished),Date.parse(base.close_at)).provisional,false);
  const full=attendanceCardPresentation(row({...finished,half_day:false,worked_minutes:585,penalty_minutes:0,resumable_checkout:false}),now);
@@ -49,4 +49,30 @@ test('details expand inside only the selected card; preserve selfies, legacy cor
  assert.ok(cards[2].querySelector('.correct-btn'));assert.equal(cards[2].querySelector('.duty-details-toggle'),null);
  assert.equal(cards[0].querySelector('.attendance-badge').textContent,'On duty');
  assert.ok(!cards[0].querySelector('.duty-session-details>summary'),'No duplicated duty banner');
+});
+
+test('flexible first check-in drives expected checkout; actual roster and fixed shifts remain separate',()=>{
+ const make=(start,extras={})=>({...base,sessions:[{checked_in_at:'2026-12-23T'+start+':00+05:30'}],...extras});
+ const at=t=>Date.parse('2026-12-23T'+t+':00+05:30');
+ for(const [start,expected] of [['10:00','20:00'],['11:00','21:00'],['12:00','22:00'],['13:00','23:00']]){
+  const plan=flexibleDutyPlan(make(start),at(start));assert.equal(plan.finishLabel,expected);assert.equal(plan.shortfall,0);
+ }
+ assert.equal(flexibleDutyPlan(make('13:15'),at('13:15')).warning,false);
+ assert.equal(flexibleDutyPlan(make('13:16'),at('13:16')).warning,true);
+ const r=make('10:00',{sessions:[{checked_in_at:'2026-12-23T10:00:00+05:30',checked_out_at:'2026-12-23T14:00:00+05:30'},{checked_in_at:'2026-12-23T17:00:00+05:30'}]});
+ assert.equal(flexibleDutyPlan(r,at('17:00')).finishLabel,'23:00');
+ assert.equal(flexibleDutyPlan({...r,state:'break',sessions:r.sessions.slice(0,1)},at('17:16')).shortfall,16);
+ const planet=make('16:00',{close_at:'2026-12-24T02:00:00+05:30'});
+ assert.equal(flexibleDutyPlan(planet,at('16:00')).finishLabel,'02:00 (+1 day)');
+ assert.equal(flexibleDutyPlan({...planet,compensate_duty:false},at('16:00')),null);
+ assert.equal(flexibleDutyPlan({...planet,completed_at:'2026-12-24T02:00:00+05:30'},at('16:00')),null);
+ const early=make('07:00',{duty_type:'catering'});
+ const doc=new JSDOM(attendanceCardHtml(row(early),{now:at('07:00'),shiftLabel:'11:00',punchLabel:'07:00',isOwner:true})).window.document;
+ assert.match(doc.querySelector('.attendance-meta').textContent,/Duty start 07:00/);
+ assert.match(doc.querySelector('.attendance-card-context').textContent,/Catering duty/);
+ assert.match(doc.querySelector('.duty-session-details').textContent,/Roster reference: 11:00/);
+ const fixedDoc=new JSDOM(attendanceCardHtml(row({...base,compensate_duty:false}),{now,shiftLabel:'11:00',punchLabel:'13:06'})).window.document;
+ assert.match(fixedDoc.querySelector('.attendance-meta').textContent,/Shift 11:00/);
+ assert.match(fixedDoc.querySelector('.attendance-card-context').textContent,/Arrived 2h 6m late/);
+ assert.equal(fixedDoc.querySelector('[data-duty-expected]'),null);
 });
