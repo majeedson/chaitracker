@@ -1,4 +1,4 @@
-import {attendanceCardHtml,bindAttendanceSession,attendanceClock} from './attendanceSessions.js';
+import {attendanceCardHtml,bindAttendanceSession,attendanceClock,refreshAttendanceProjection} from './attendanceSessions.js';
 import { mountAdminOutletDrafts } from './adminOutletDrafts.js';
 import { renderCigarettes } from './cigarettes.js';
 import { bindItemAdder } from './vendorCatalogue.js';
@@ -14,7 +14,7 @@ import { PAID_DAYS_OFF,SALARY_DAY_DIVISOR,salaryStartForMonth,salaryPeriodEnd,la
 import { loadSalaryTransfers } from './payrollData.js';
 import { onboardingDetailsHtml,bindProfileDocuments,renderMyProfile,deleteUserDialog } from './employeeProfiles.js';
 
-const APP_BUILD = 159;
+const APP_BUILD = 160;
 const modules = [
   ['dashboard', 'Dashboard'],
   ['credits', 'Credits'],
@@ -149,7 +149,7 @@ async function renderLogin(root, supabase) {
       <section class="login-card">
         ${reloadButton}
         <div class="login-art" aria-hidden="true"><img src="/chaitracker/login-art.svg" alt=""></div>
-        <div class="brand-lockup"><div class="brand-mark"><img src="/chaitracker/icons/favicon.svg?v=159" alt="" width="44" height="44"></div><div><div class="login-brand">CafeTracker</div><div class="login-subtitle">Your café. Your day. · Build ${APP_BUILD}</div></div></div>
+        <div class="brand-lockup"><div class="brand-mark"><img src="/chaitracker/icons/favicon.svg?v=160" alt="" width="44" height="44"></div><div><div class="login-brand">CafeTracker</div><div class="login-subtitle">Your café. Your day. · Build ${APP_BUILD}</div></div></div>
         <div id="login-picker">
           <div class="login-mode-tabs"><button type="button" class="active" data-login-mode="staff">Staff</button><button type="button" data-login-mode="admin">Admin</button></div>
           <div class="login-step" id="login-cafe-step"><label>Café</label><select id="outlet-select"><option value="">Select your café</option>${(outlets||[]).map(o=>`<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('')}</select></div>
@@ -1687,8 +1687,9 @@ async function renderAttendance(view, supabase, profile,selectedStaffId=null) {
     }catch(error){showAttendanceMessage(error.message||'Could not save attendance. Please retry.');}
     finally{btn.disabled=false;cancel.disabled=false;btn.textContent='Save correction';}
   };
-  let attendanceRequest=0;
+  let attendanceRequest=0,projectionTimer;
   const refresh=async()=>{
+    clearTimeout(projectionTimer);
     const request=++attendanceRequest;
     const[startDate,endDate]=dateRange();view.querySelector('#attendanceState').textContent='Loading…';
     const [{data,error},sessionResult]=await Promise.all([
@@ -1721,6 +1722,9 @@ async function renderAttendance(view, supabase, profile,selectedStaffId=null) {
     })).join(''):'<p class="section-help">No staff records for this period.</p>';
     bindAvatarImages(view);
     [...view.querySelectorAll('.attendance-row')].forEach((el,i)=>{const r=ordered[i];el.querySelector('.photo-btn')?.addEventListener('click',()=>openPhoto(r.photo_url));el.querySelector('.correct-btn')?.addEventListener('click',()=>correctRow(r));if(r.session)bindAttendanceSession(el,r.session,supabase,openPhoto,refresh);});
+    const liveCards=[...view.querySelectorAll('.attendance-row')].map((el,i)=>({el,session:ordered[i].session})).filter(({session})=>session?.compensate_duty===true&&!session.completed_at);
+    const updateProjections=()=>{if(request!==attendanceRequest||!liveCards.some(({el})=>el.isConnected))return;const now=Date.now();for(const {el,session} of liveCards)if(el.isConnected)refreshAttendanceProjection(el,session,now);projectionTimer=setTimeout(updateProjections,15000);};
+    if(liveCards.length)projectionTimer=setTimeout(updateProjections,15000);
     if(!isOwner){const {data,error}=await supabase.rpc('get_photo_checkin_status'),btn=view.querySelector('#checkinBtn'),status=view.querySelector('#staffAttendanceStatus'),hint=view.querySelector('#staffAttendanceHint'),end=view.querySelector('#attendanceEndBtn');
       const state=data?.state||'not_in',resumable=!!data?.resumable_checkout;btn.dataset.state=state;btn.disabled=!!error||['legacy','completed'].includes(state);
       btn.textContent=({on_duty:'Take a break · check out',break:'Take photo & recheck in',completed:'Shift completed',legacy:'Checked in',not_in:'Take photo & check in'})[state];
