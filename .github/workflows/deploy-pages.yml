@@ -46,6 +46,10 @@ jobs:
         run: node tests/browser/daily-summary-layout.mjs
         env:
           CHROME_BIN: ${{ steps.chrome.outputs.chrome-path }}
+      - name: Check Attendance phone layouts
+        run: node tests/browser/attendance-layout.mjs
+        env:
+          CHROME_BIN: ${{ steps.chrome.outputs.chrome-path }}
       - run: npm run check:release
       - name: Require matching database before publishing
         if: github.event_name != 'pull_request'
