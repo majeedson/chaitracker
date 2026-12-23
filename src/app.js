@@ -14,7 +14,7 @@ import { PAID_DAYS_OFF,SALARY_DAY_DIVISOR,salaryStartForMonth,salaryPeriodEnd,la
 import { loadSalaryTransfers } from './payrollData.js';
 import { onboardingDetailsHtml,bindProfileDocuments,renderMyProfile,deleteUserDialog } from './employeeProfiles.js';
 
-const APP_BUILD = 156;
+const APP_BUILD = 157;
 const modules = [
   ['dashboard', 'Dashboard'],
   ['credits', 'Credits'],
@@ -149,7 +149,7 @@ async function renderLogin(root, supabase) {
       <section class="login-card">
         ${reloadButton}
         <div class="login-art" aria-hidden="true"><img src="/chaitracker/login-art.svg" alt=""></div>
-        <div class="brand-lockup"><div class="brand-mark"><img src="/chaitracker/icons/favicon.svg?v=156" alt="" width="44" height="44"></div><div><div class="login-brand">CafeTracker</div><div class="login-subtitle">Your café. Your day. · Build ${APP_BUILD}</div></div></div>
+        <div class="brand-lockup"><div class="brand-mark"><img src="/chaitracker/icons/favicon.svg?v=157" alt="" width="44" height="44"></div><div><div class="login-brand">CafeTracker</div><div class="login-subtitle">Your café. Your day. · Build ${APP_BUILD}</div></div></div>
         <div id="login-picker">
           <div class="login-mode-tabs"><button type="button" class="active" data-login-mode="staff">Staff</button><button type="button" data-login-mode="admin">Admin</button></div>
           <div class="login-step" id="login-cafe-step"><label>Café</label><select id="outlet-select"><option value="">Select your café</option>${(outlets||[]).map(o=>`<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('')}</select></div>
@@ -1572,7 +1572,7 @@ async function renderAttendance(view, supabase, profile,selectedStaffId=null) {
       <div class="attendance-workspace-toggle"><button type="button" class="active" data-att-view="attendance">Attendance</button><button type="button" data-att-view="leave">Leave</button></div>
       <div id="attendancePanel">
       <div class="attendance-home-context"><div><span class="eyebrow">Today</span><strong id="attendanceTodayContext">Loading café day…</strong><small id="attendanceActionContext">Checking attendance status…</small></div></div>
-      ${!isOwner?`<section class="attendance-checkin attendance-primary-action"><div><strong id="staffAttendanceStatus">Ready to check in</strong><span id="staffAttendanceHint">Take a photo to mark today’s attendance.</span></div><input id="attendancePhoto" type="file" accept="image/jpeg,image/png" capture="user" hidden><div id="earlyDutyOption" hidden><label>Duty type<select id="earlyDutyType"><option value="regular">Regular duty</option><option value="catering">Catering duty</option></select></label></div><button id="checkinBtn" class="primary" type="button" disabled>Take photo & check in</button><button id="attendanceEndBtn" class="secondary" type="button" hidden>End shift</button><p id="checkinMsg" class="summary-inline-status" hidden></p></section>`:''}
+      ${!isOwner?`<section class="attendance-checkin attendance-primary-action"><div><strong id="staffAttendanceStatus">Ready to check in</strong><span id="staffAttendanceHint">Take a photo to mark today’s attendance.</span></div><input id="attendancePhoto" type="file" accept="image/jpeg,image/png" capture="user" hidden><div id="earlyDutyOption" hidden><label>Duty type<select id="earlyDutyType"><option value="regular">Regular duty</option><option value="catering">Catering duty</option></select></label></div><button id="checkinBtn" class="primary" type="button" disabled>Take photo & check in</button><button id="attendanceEndBtn" class="secondary" type="button" hidden>Finish today’s duty</button><p id="checkinMsg" class="summary-inline-status" hidden></p></section>`:''}
       <div class="summary-title-row attendance-heading"><div><span class="eyebrow">${isAdmin?'Workforce':'History'}</span><h2>Attendance</h2><p id="attendanceContext">Today’s attendance</p></div><span class="summary-state" id="attendanceState">Loading…</span></div>
 
       <section class="attendance-filter-bar"><div class="attendance-tabs"><button data-range="today" class="${filter==='today'?'active':''}">Today</button><button data-range="yesterday" class="${filter==='yesterday'?'active':''}">Yesterday</button><button data-range="month" class="${filter==='month'?'active':''}">Monthly</button></div><div id="monthPickerWrap" class="attendance-month-navigation" ${filter==='month'?'':'hidden'}><button id="attPreviousMonth" class="ghost" type="button" aria-label="Previous month">‹</button><label class="summary-label attendance-month"><span>Month</span><select id="attMonth">${attendanceMonthOptions()}</select></label><button id="attNextMonth" class="ghost" type="button" aria-label="Next month" ${selectedMonth===monthKey?'disabled':''}>›</button></div></section>
@@ -1717,11 +1717,11 @@ async function renderAttendance(view, supabase, profile,selectedStaffId=null) {
     bindAvatarImages(view);
     [...view.querySelectorAll('.attendance-row')].forEach((el,i)=>{const r=ordered[i];el.querySelector('.photo-btn')?.addEventListener('click',()=>openPhoto(r.photo_url));el.querySelector('.correct-btn')?.addEventListener('click',()=>correctRow(r));if(r.session)bindAttendanceSession(el,r.session,supabase,openPhoto,refresh);});
     if(!isOwner){const {data,error}=await supabase.rpc('get_photo_checkin_status'),btn=view.querySelector('#checkinBtn'),status=view.querySelector('#staffAttendanceStatus'),hint=view.querySelector('#staffAttendanceHint'),end=view.querySelector('#attendanceEndBtn');
-      const state=data?.state||'not_in';btn.dataset.state=state;btn.disabled=!!error||['legacy','completed'].includes(state);
-      btn.textContent=({on_duty:'Check out · take a break',break:'Take photo & recheck in',completed:'Shift completed',legacy:'Checked in',not_in:'Take photo & check in'})[state];
-      status.textContent=error?'Check-in status unavailable':({on_duty:'On duty',break:'On break',completed:'Shift completed',legacy:'Checked in',not_in:'Not checked in'})[state];
-      hint.textContent=error?error.message:state==='legacy'?'Recorded before session tracking.':state==='not_in'?'Shift: '+prettyTime(data?.shift_start):'Café closing: '+attendanceClock(data?.close_at);
-      end.hidden=!!error||!['break','on_duty'].includes(state);end.disabled=false;
+      const state=data?.state||'not_in',resumable=!!data?.resumable_checkout;btn.dataset.state=state;btn.disabled=!!error||['legacy','completed'].includes(state);
+      btn.textContent=({on_duty:'Take a break · check out',break:'Take photo & recheck in',completed:'Shift completed',legacy:'Checked in',not_in:'Take photo & check in'})[state];
+      status.textContent=error?'Check-in status unavailable':resumable?'Checked out':({on_duty:'On duty',break:'On break',completed:'Shift completed',legacy:'Checked in',not_in:'Not checked in'})[state];
+      hint.textContent=error?error.message:state==='legacy'?'Recorded before session tracking.':state==='not_in'?'Shift: '+prettyTime(data?.shift_start):resumable?'You can return with a selfie before '+attendanceClock(data?.close_at):'Café closing: '+attendanceClock(data?.close_at);
+      end.hidden=!!error||resumable||!['break','on_duty'].includes(state);end.disabled=false;
       view.querySelector('#earlyDutyOption').hidden=!!error||!data?.early_option;
       if(!data?.early_option)view.querySelector('#earlyDutyType').value='regular';
     }
@@ -1746,7 +1746,8 @@ async function renderAttendance(view, supabase, profile,selectedStaffId=null) {
     const photo=view.querySelector('#attendancePhoto'),btn=view.querySelector('#checkinBtn'),msg=view.querySelector('#checkinMsg');
     const end=view.querySelector('#attendanceEndBtn');
     const checkout=async action=>{
-      if(action==='end'&&!confirm('End your shift for today? You cannot recheck in after final checkout.'))return;
+      if(action==='end'&&!confirm('Finished working for today? If you are only taking a break, cancel and use Take a break instead.'))return;
+      if(action==='break'&&!confirm('Check out for a break? Take a new selfie when you return.'))return;
       btn.disabled=true;end.disabled=true;msg.hidden=true;
       const {error}=await supabase.rpc('attendance_checkout',{p_action:action});
       if(error){msg.textContent=error.message;msg.className='summary-inline-status bad';msg.hidden=false;btn.disabled=false;end.disabled=false;return;}

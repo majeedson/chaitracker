@@ -63,5 +63,42 @@ test('session migration, flexible shortfall, fixed lateness, closing, duplicate 
  const payment=(await query("select public.pay_attendance_overtime(101,60,100,'Cash') as p"))[0].p;assert.equal(Number(payment.amount),100);
  await assert.rejects(query("select public.pay_attendance_overtime(101,60,100,'Cash')"),/already paid/);
  await actor(staff);await assert.rejects(query("select public.pay_attendance_overtime(100,1,100,'Cash')"),/Admin access/);
+ // Build 157: use a synthetic future business day to keep the real clock safely inside the closing window.
+ await db.exec(await load('../supabase/migrations/20261223054454_checkout_safety_b157.sql'));
+ assert.equal((await query("select public.get_app_release() v"))[0].v.schema_build,157);
+ assert.equal(await penalty(715,5,false),0);
+ assert.equal(await penalty(720,30,false),30);
+ await db.exec(`create or replace function public.get_effective_business_day(integer,timestamptz) returns date language sql stable as $$select current_date+1$$;
+ update public.staff set outlet_id=1 where id=10;
+ update public.users set outlet_id=1 where id='${staff}';
+ insert into public.attendance(id,attendance_date,outlet_id,staff_id,shift_start,punch_time,late_mins,half_day,status,photo_checkin_at,session_close_at,required_duty_minutes,compensate_duty,duty_type,arrival_late_mins)
+ values(102,current_date+1,1,10,'11:00','11:05',0,false,'Present',now()-interval '10 seconds',now()+interval '2 hours',720,false,'regular',5);
+ insert into private.attendance_sessions(attendance_id,checked_in_at,photo_path) values(102,now()-interval '10 seconds','10/first.jpg');`);
+ await assert.rejects(query("select public.attendance_checkout('end')"),/two minutes/);
+ assert.equal((await query("select public.get_photo_checkin_status() v"))[0].v.state,'on_duty');
+ // Breaks are still allowed immediately; a final checkout after two minutes is reversible with a new selfie.
+ await query("select public.attendance_checkout('break')");
+ assert.equal((await query("select public.get_photo_checkin_status() v"))[0].v.state,'break');
+ await db.exec("update attendance set photo_checkin_at=now()-interval '3 minutes' where id=102");
+ await query("select public.attendance_checkout('end')");
+ let status=(await query("select public.get_photo_checkin_status() v"))[0].v;
+ assert.equal(status.state,'break');assert.equal(status.resumable_checkout,true);
+ const photo=(await query("select '10/'||(current_date+1)::text||'/return.jpg' path"))[0].path;
+ await query("insert into storage.objects(id,bucket_id,name) values(gen_random_uuid(),'attendance-photos',$1)",[photo]);
+ await query("select public.record_staff_photo_checkin($1,$2,'regular')",[staff,photo]);
+ assert.deepEqual((await query("select completed_at,late_mins,half_day,status from attendance where id=102"))[0],{completed_at:null,late_mins:0,half_day:false,status:'Present'});
+ assert.equal((await query("select count(*)::int n from private.attendance_sessions where attendance_id=102"))[0].n,2);
+ assert.equal((await query("select count(*)::int n from audit_events where entity_id='102' and event_type='RECHECK_IN'"))[0].n,1);
+ await query("select public.attendance_checkout('end')");
+ await db.exec(`insert into private.attendance_overtime(attendance_id,approved_minutes,hourly_rate,amount,mode,paid_by) values(102,1,60,1,'UPI','${owner}');`);
+ assert.equal((await query("select public.get_photo_checkin_status() v"))[0].v.state,'completed');
+ await assert.rejects(query("select public.record_staff_photo_checkin($1,$2,'regular')",[staff,photo]),/already settled/);
+ await db.exec("delete from private.attendance_overtime where attendance_id=102; insert into salary_records(id,staff_id,period_start,period_end,payroll_status) values('test-payroll',10,current_date,current_date+1,'FINALIZED')");
+ assert.equal((await query("select public.get_photo_checkin_status() v"))[0].v.state,'completed');
+ await assert.rejects(query("select public.record_staff_photo_checkin($1,$2,'regular')",[staff,photo]),/already settled/);
+ await db.exec("delete from salary_records where id='test-payroll'; update attendance set session_close_at=now()-interval '1 second' where id=102");
+ assert.equal((await query("select public.get_photo_checkin_status() v"))[0].v.state,'completed');
+ await assert.rejects(query("select public.record_staff_photo_checkin($1,$2,'regular')",[staff,photo]),/Shift already completed/);
+
  }finally{await db.close();}
 });
