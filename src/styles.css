@@ -964,3 +964,10 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(var(--accent-rgb,
 .outlet-module-form{margin-block:12px}
 #earlyDutyOption{grid-column:1/-1}
 #earlyDutyOption[hidden],#attendanceEndBtn[hidden]{display:none}
+
+/* Keep the employee name readable even when a penalty badge is long. */
+@media(max-width:560px){
+  .attendance-row{grid-template-columns:minmax(0,1fr) minmax(0,44%);gap:10px}
+  .attendance-result{min-width:0}
+  .attendance-badge{max-width:100%;white-space:normal;text-align:center;line-height:1.3;padding-block:4px}
+}
