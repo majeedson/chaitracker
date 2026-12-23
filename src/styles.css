@@ -971,3 +971,40 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(var(--accent-rgb,
   .attendance-result{min-width:0}
   .attendance-badge{max-width:100%;white-space:normal;text-align:center;line-height:1.3;padding-block:4px}
 }
+
+
+/* Attendance: a single compact employee card; the session panel opens inside it. */
+.attendance-row{grid-template-columns:minmax(0,1fr) minmax(0,36%);gap:6px 10px;padding:13px 0}
+.attendance-row .attendance-result{min-width:0;align-self:start}
+.attendance-row .attendance-badge{max-width:100%;white-space:normal;text-align:center;line-height:1.3;padding:4px 8px}
+.attendance-card-footer{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 10px;min-width:0}
+.attendance-card-context{display:flex;flex:1 1 140px;flex-direction:column;gap:3px;min-width:0;font-size:12px;color:var(--muted);line-height:1.35;overflow-wrap:anywhere}
+.attendance-card-context:empty{display:none}
+.attendance-card-context .attendance-outcome{font-weight:650;color:var(--muted)}
+.attendance-card-context .attendance-outcome.warn{color:#a56500}
+.attendance-card-context .attendance-outcome.bad{color:#d12635}
+.attendance-card-context .attendance-outcome.ok{color:#238a4b}
+.attendance-card-footer .attendance-actions{display:flex;flex:0 1 auto;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:0 14px;margin-left:auto;min-width:0;min-height:0}
+.attendance-card-footer .attendance-actions:empty{display:none}
+.attendance-card-footer:has(.attendance-card-context:empty):has(.attendance-actions:empty){display:none}
+.attendance-card-footer .text-action{min-height:40px;text-align:left;white-space:nowrap}
+.duty-details-toggle span{display:inline-block;margin-left:2px;transition:transform .15s}
+.duty-details-toggle[aria-expanded=true] span{transform:rotate(180deg)}
+.duty-session-details{background:#f8f8fa;border:0;border-radius:12px;padding:12px;margin:2px 0;max-width:100%;min-width:0}
+.duty-session-details[hidden]{display:none!important}
+.duty-session-content{padding-top:0;min-width:0}
+.duty-session-totals>span{background:#fff;border-radius:9px;padding:8px;min-width:0;overflow-wrap:anywhere}
+.duty-progress{height:7px;background:#e2e4e7;border-radius:8px;overflow:hidden}
+.duty-progress>span{display:block;height:100%;background:#238a4b;border-radius:8px}
+.duty-penalty-summary{font-size:12px;color:var(--muted);line-height:1.4}
+.duty-session-line{padding:5px 0;gap:6px;flex-wrap:wrap;min-width:0;border-top:1px solid #e7e7ea}
+.duty-session-line .text-action{min-height:32px}
+.duty-session-content input,.duty-session-content select{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+.duty-session-content .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.duty-session-content details,.session-correction,.attendance-ot-form{min-width:0;max-width:100%}
+@media(max-width:560px){
+ .attendance-row{grid-template-columns:minmax(0,1fr) minmax(0,38%)}
+ .attendance-card-context{flex-basis:125px}
+ .attendance-card-footer .attendance-actions{gap:0 10px}
+ .duty-session-content .form-grid{grid-template-columns:minmax(0,1fr)}
+}
