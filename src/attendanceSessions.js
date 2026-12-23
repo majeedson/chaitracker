@@ -45,7 +45,7 @@ export function flexibleDutyPlan(r,now=Date.now()){
  const fulfilled=Math.floor(workedMs/60000)>=required;
  const finishLabel=indianClock(expected)+(indianDate(expected)!==indianDate(start)?' (+1 day)':'');
  const forecast=fulfilled?'Required duty reached':shortfall===0?'Full duty achievable':shortfall<=grace?'Within grace · '+minutesLabel(shortfall)+' short':'Projected shortfall · '+minutesLabel(shortfall);
- return {start,expected,finishLabel,shortfall,fulfilled,forecast,warning:shortfall>grace};
+ return {start,expected,finishLabel,shortfall,fulfilled,forecast,warning:shortfall>grace,lateBadge:shortfall>grace?'Late · '+shortfall+' min est.':''};
 }
 export function attendanceCardPresentation(row,now=Date.now()){
  const r=row.session;
@@ -79,8 +79,8 @@ export function attendanceCardHtml(row,{avatarHtml='',dateLabel='',shiftLabel=''
  const start=p.flexible?firstCheckIn(r):NaN,dutyStart=Number.isFinite(start)?indianClock(start):punchLabel;
  return `<article class="attendance-row ${row.status==='NEEDS_REVIEW'?'attention':''}">
  <div class="attendance-main">${avatarHtml}<div><div class="attendance-name">${esc(row.staff_name)}</div><div class="attendance-meta">${esc(dateLabel)} · ${p.flexible?'Duty start '+esc(dutyStart):'Shift '+esc(shiftLabel)}</div></div></div>
- <div class="attendance-result">${p.flexible?'':`<div class="attendance-time">${esc(punchLabel)}</div>`}<span class="attendance-badge ${p.tone}">${esc(p.label)}</span></div>
- <div class="attendance-card-footer"><div class="attendance-card-context">${p.arrival?`<span>${esc(p.arrival)}</span>`:''}${r?.duty_type==='catering'?'<span>Catering duty</span>':''}${p.plan?`<span data-duty-expected ${p.plan.fulfilled?'hidden':''}>Expected checkout ${esc(p.plan.finishLabel)}${r.state==='break'&&!p.plan.fulfilled?' if back now':''}</span><span data-duty-forecast class="attendance-outcome ${p.plan.warning?'warn':'ok'}">${esc(p.plan.forecast)}</span>`:''}${r?.completed_at?`<span>Worked ${duration(p.totals.worked)}</span>`:''}${p.outcome?`<span class="attendance-outcome ${p.outcomeTone}">${esc(p.outcome)}${p.provisional?' · Provisional':''}</span>`:''}</div>
+ <div class="attendance-result">${p.flexible?'':`<div class="attendance-time">${esc(punchLabel)}</div>`}<span class="attendance-badge ${p.tone}">${esc(p.label)}</span>${p.plan?`<div class="attendance-projection" data-duty-late ${p.plan.warning?'':'hidden'}><span class="attendance-badge warn">${esc(p.plan.lateBadge)}</span></div>`:''}</div>
+ <div class="attendance-card-footer"><div class="attendance-card-context">${p.arrival?`<span>${esc(p.arrival)}</span>`:''}${r?.duty_type==='catering'?'<span>Catering duty</span>':''}${r?.completed_at?`<span>Worked ${duration(p.totals.worked)}</span>`:''}${p.outcome?`<span class="attendance-outcome ${p.outcomeTone}">${esc(p.outcome)}${p.provisional?' · Provisional':''}</span>`:''}</div>
  <div class="attendance-actions">${row.photo_url?'<button type="button" class="text-action photo-btn">View photo</button>':''}${canCorrect?'<button type="button" class="text-action correct-btn">Correct</button>':''}${r?`<button type="button" class="text-action duty-details-toggle" aria-expanded="false" aria-controls="${esc(panelId)}">Details <span aria-hidden="true">⌄</span></button>`:''}</div></div>
  ${r?attendanceSessionHtml(r,isOwner,{now,panelId,calendarPenalty:row.late_mins,provisional:p.provisional,scheduledShift:shiftLabel}):''}</article>`;
 }
@@ -92,10 +92,16 @@ export function attendanceSessionHtml(r,isOwner,{now=Date.now(),panelId='attenda
  ${r.compensate_duty===true&&isOwner&&scheduledShift?`<div class="duty-penalty-summary">Roster reference: ${esc(scheduledShift)}</div>`:''}
  <div class="duty-session-totals"><span>Required <strong>${duration(totals.required)}</strong></span><span>${complete?'Worked':'Worked so far'} <strong data-session-worked>${duration(totals.worked)}</strong></span><span>Break <strong data-session-break>${duration(totals.break)}</strong></span><span>${complete?'Full-duty shortfall':'Remaining duty'} <strong data-session-remaining>${duration(totals.remaining)}</strong></span></div>
  <div class="duty-progress" role="progressbar" aria-label="Duty completed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${totals.required?Math.min(100,Math.floor(totals.worked*100/totals.required)):0}"><span style="width:${totals.required?Math.min(100,totals.worked*100/totals.required):0}%"></span></div>
- <div class="duty-penalty-summary">${complete?`<span>${provisional?'Provisional penalty':'Penalty'}: <strong>${duration(penalty)}</strong></span>`:r.compensate_duty===false?`<span>Arrival penalty: <strong>${duration(penalty)}</strong></span>`:'<span>Full-duty projection assumes no further breaks; final penalty calculated at checkout.</span>'}</div>
+ <div class="duty-penalty-summary">${complete?`<span>${provisional?'Provisional penalty':'Penalty'}: <strong>${duration(penalty)}</strong></span>`:r.compensate_duty===false?`<span>Arrival penalty: <strong>${duration(penalty)}</strong></span>`:'<span>Final penalty calculated at checkout.</span>'}</div>
 
  ${(r.sessions||[]).map((s,i)=>`<div class="duty-session-line"><span>${attendanceClock(s.checked_in_at)} → ${s.checked_out_at?attendanceClock(s.checked_out_at):'On duty'}${s.checkout_type==='auto'?' · auto':s.checkout_type==='break'?' · break':s.checkout_type==='end'?' · checkout':''}</span><button type="button" class="text-action" data-session-photo="${i}">Selfie</button></div>${isOwner&&r.completed_at&&!paid?`<details><summary>Correct session</summary><form class="session-correction" data-session="${i}"><label>Check-in<input name="start" type="datetime-local" value="${localTime(s.checked_in_at)}" required></label><label>Checkout<input name="end" type="datetime-local" value="${localTime(s.checked_out_at)}" required></label><label><input name="half" type="checkbox" ${r.half_day?'checked':''}> Half day</label><label>Reason<input name="reason" required minlength="3"></label><button type="submit" class="secondary">Save correction</button><p role="status"></p></form></details>`:''}`).join('')}
  ${paid?`<p class="notice">OT paid: ₹${Number(paid.amount).toFixed(2)} · ${duration(paid.approved_minutes)} · ${esc(paid.mode)}</p>`:isOwner&&r.completed_at?`<form class="attendance-ot-form"><h4>Overtime calculator</h4><p>Eligible: ${duration(eligible)}</p>${eligible>0?`<div class="form-grid"><label>Approved minutes<input name="minutes" type="number" min="1" max="${eligible}" step="1" value="${eligible}" required></label><label>Hourly rate ₹<input name="rate" type="number" min="0.01" max="100000" step="0.01" placeholder="Enter rate" required></label><label>Payment method<select name="mode"><option>Cash</option><option>UPI</option></select></label></div><strong data-ot-total>₹0.00</strong><button type="submit" class="primary">Record OT paid</button><p role="status"></p>`:'<p class="section-help">No eligible overtime.</p>'}</form>`:''}</div></div>`;
+}
+// Update the estimate from the loaded timeline without changing stored attendance.
+export function refreshAttendanceProjection(el,r,now=Date.now()){
+ const plan=flexibleDutyPlan(r,now),late=el.querySelector('[data-duty-late]');
+ if(!plan||!late)return;
+ late.hidden=!plan.warning;late.firstElementChild.textContent=plan.lateBadge;
 }
 export function bindAttendanceSession(el,r,supabase,openPhoto,refresh){
  const toggle=el.querySelector('.duty-details-toggle'),panel=el.querySelector('.duty-session-details');
@@ -104,8 +110,7 @@ export function bindAttendanceSession(el,r,supabase,openPhoto,refresh){
   if(open){
    const t=attendanceSessionTotals(r);
    for(const [key,value] of [['worked',t.worked],['break',t.break],['remaining',t.remaining]]){const item=panel.querySelector('[data-session-'+key+']');if(item)item.textContent=duration(value);}
-   const plan=flexibleDutyPlan(r),expected=el.querySelector('[data-duty-expected]'),forecast=el.querySelector('[data-duty-forecast]');
-   if(plan&&expected&&forecast){expected.hidden=plan.fulfilled;expected.textContent='Expected checkout '+plan.finishLabel+(r.state==='break'&&!plan.fulfilled?' if back now':'');forecast.textContent=plan.forecast;forecast.className='attendance-outcome '+(plan.warning?'warn':'ok');}
+   refreshAttendanceProjection(el,r);
    const progress=panel.querySelector('.duty-progress'),percent=t.required?Math.min(100,t.worked*100/t.required):0;
    if(progress){progress.setAttribute('aria-valuenow',String(Math.floor(percent)));progress.firstElementChild.style.width=percent+'%';}
   }
