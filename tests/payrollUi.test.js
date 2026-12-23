@@ -7,6 +7,7 @@ import {mountAdminOutletDrafts} from '../src/adminOutletDrafts.js';
 import * as rules from '../src/payrollRules.js';
 import * as access from '../src/moduleAccess.js';
 import {attendancePhotoError} from '../src/attendancePhoto.js';
+import {attendanceCardHtml,bindAttendanceSession,attendanceClock} from '../src/attendanceSessions.js';
 import {loadSalaryTransfers} from '../src/payrollData.js';
 import {onboardingDetailsHtml,bindProfileDocuments,renderMyProfile} from '../src/employeeProfiles.js';
 const source=(await fs.readFile(new URL('../src/app.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'').replace('export async function renderApp','async function renderApp').replaceAll('import.meta.env','({})');
@@ -16,7 +17,7 @@ const est={basic_salary:15000,period_days:30,present_equivalent_days:27,absent_d
 function harness({staffRows=[structuredClone(person)],current=null,prior=null,lastPaid=null,paidBefore=null,saveError=null,emptyActive=false,estimate=est,userRow={staff_id:null,outlet_id:1},employeeProfile=null,peopleError=null,attendanceRows=[],correctionRecord=null}={}) {
  const dom=new JSDOM('<section id="view"></section>',{url:'https://example.test'}),calls=[];
  class Clock extends Date {constructor(...args){super(...(args.length?args:['2026-10-02T12:00:00Z']));}}
- const context=vm.createContext({...rules,...access,mountAdminOutletDrafts,loadSalaryTransfers,onboardingDetailsHtml,bindProfileDocuments,renderMyProfile,deleteUserDialog:async()=>null,FormData,attendancePhotoError,prepareAttendancePhoto:async()=>new Blob(['compressed'],{type:'image/jpeg'}),document:dom.window.document,CustomEvent:dom.window.CustomEvent,Intl,Date:Clock,Map,Set,console,setTimeout,clearTimeout,confirm:()=>true,loadStaffAvatars:async()=>new Map(),staffAvatar:()=>'',bindAvatarImages:()=>{},refreshStaffAvatarElements:()=>{},editProfilePhoto:async()=>false});
+ const context=vm.createContext({...rules,...access,mountAdminOutletDrafts,loadSalaryTransfers,onboardingDetailsHtml,bindProfileDocuments,renderMyProfile,deleteUserDialog:async()=>null,FormData,attendancePhotoError,attendanceCardHtml,bindAttendanceSession,attendanceClock,prepareAttendancePhoto:async()=>new Blob(['compressed'],{type:'image/jpeg'}),document:dom.window.document,CustomEvent:dom.window.CustomEvent,Intl,Date:Clock,Map,Set,console,setTimeout,clearTimeout,confirm:()=>true,loadStaffAvatars:async()=>new Map(),staffAvatar:()=>'',bindAvatarImages:()=>{},refreshStaffAvatarElements:()=>{},editProfilePhoto:async()=>false});
  vm.runInContext(source,context);
  const client={from(table){const filters=[];const result=()=>{
   if(table==='users'&&peopleError)return {data:null,error:{message:peopleError}};
