@@ -30,6 +30,7 @@ try{
  cards.forEach((c,i)=>{if(rows[i].session)bindAttendanceSession(c,rows[i].session,{},()=>{},()=>{});});
  check('collapsed');
  if(cards[0].querySelector('.attendance-badge').textContent!=='On duty')throw Error('Wrong attendance state');
+ if(!cards[0].querySelector('.attendance-meta').textContent.includes('Duty start 13:06')||!cards[0].querySelector('[data-duty-expected]').textContent.includes('23:00'))throw Error('Flexible duty start or projected checkout incorrect');
  if(!cards[0].querySelector('.duty-session-details').hidden)throw Error('Details should be initially hidden');
  cards[0].querySelector('.duty-details-toggle').click();check('on-duty');
  cards[1].querySelector('.duty-details-toggle').click();cards[1].querySelector('.session-correction').closest('details').open=true;check('correction');
