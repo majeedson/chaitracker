@@ -1,4 +1,4 @@
-import {attendanceSessionHtml,bindAttendanceSession,attendanceClock} from './attendanceSessions.js';
+import {attendanceCardHtml,bindAttendanceSession,attendanceClock} from './attendanceSessions.js';
 import { mountAdminOutletDrafts } from './adminOutletDrafts.js';
 import { renderCigarettes } from './cigarettes.js';
 import { bindItemAdder } from './vendorCatalogue.js';
@@ -14,7 +14,7 @@ import { PAID_DAYS_OFF,SALARY_DAY_DIVISOR,salaryStartForMonth,salaryPeriodEnd,la
 import { loadSalaryTransfers } from './payrollData.js';
 import { onboardingDetailsHtml,bindProfileDocuments,renderMyProfile,deleteUserDialog } from './employeeProfiles.js';
 
-const APP_BUILD = 157;
+const APP_BUILD = 158;
 const modules = [
   ['dashboard', 'Dashboard'],
   ['credits', 'Credits'],
@@ -149,7 +149,7 @@ async function renderLogin(root, supabase) {
       <section class="login-card">
         ${reloadButton}
         <div class="login-art" aria-hidden="true"><img src="/chaitracker/login-art.svg" alt=""></div>
-        <div class="brand-lockup"><div class="brand-mark"><img src="/chaitracker/icons/favicon.svg?v=157" alt="" width="44" height="44"></div><div><div class="login-brand">CafeTracker</div><div class="login-subtitle">Your café. Your day. · Build ${APP_BUILD}</div></div></div>
+        <div class="brand-lockup"><div class="brand-mark"><img src="/chaitracker/icons/favicon.svg?v=158" alt="" width="44" height="44"></div><div><div class="login-brand">CafeTracker</div><div class="login-subtitle">Your café. Your day. · Build ${APP_BUILD}</div></div></div>
         <div id="login-picker">
           <div class="login-mode-tabs"><button type="button" class="active" data-login-mode="staff">Staff</button><button type="button" data-login-mode="admin">Admin</button></div>
           <div class="login-step" id="login-cafe-step"><label>Café</label><select id="outlet-select"><option value="">Select your café</option>${(outlets||[]).map(o=>`<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('')}</select></div>
@@ -1646,8 +1646,7 @@ async function renderAttendance(view, supabase, profile,selectedStaffId=null) {
   const dateRange=()=>{if(filter==='today')return[todayIST,todayIST];if(filter==='yesterday')return[yesterday,yesterday];const[y,m]=selectedMonth.split('-').map(Number),last=new Date(Date.UTC(y,m,0)).getUTCDate();return[selectedMonth+'-01',selectedMonth+'-'+String(last).padStart(2,'0')];};
   const prettyTime=t=>t?String(t).slice(0,5):'—';
   const prettyDate=d=>new Date(d+'T12:00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:filter==='month'?undefined:'numeric'});
-  const statusLabel=r=>r.status==='LATE'?('Late · '+r.late_mins+' min'):r.status==='HALF_DAY'?(Number(r.late_mins)>0?'Half-day · '+r.late_mins+' min late':'Half-day'):({PRESENT:'On time',LEAVE:'Leave',HALF_DAY_LEAVE:'Half-day leave · no check-in',ABSENT:'Absent',WEEKLY_OFF:'Weekly off',UPCOMING:'Upcoming',NOT_CHECKED_IN:'Not checked in',NEEDS_REVIEW:'Needs review'})[r.status]||r.status;
-  const statusClass=x=>({PRESENT:'ok',LATE:'warn',HALF_DAY:'warn',HALF_DAY_LEAVE:'info',LEAVE:'info',ABSENT:'bad',WEEKLY_OFF:'neutral',UPCOMING:'neutral',NOT_CHECKED_IN:'neutral',NEEDS_REVIEW:'bad'})[x]||'neutral';
+
   const loadStaff=async()=>{if(!isAdmin)return;const{data}=await supabase.rpc('get_staff_roster',{p_outlet_id:outletId});staffRows=data||[];if(isOwner&&staffId&&!staffRows.some(x=>Number(x.id)===Number(staffId))){const{data:archived}=await supabase.from('staff').select('id,name,outlet_id').eq('id',staffId).maybeSingle();if(archived)staffRows.push(archived);}staffSelect.innerHTML='<option value="">All staff</option>'+staffRows.map(x=>`<option value="${x.id}">${escapeHtml(x.name)}</option>`).join('');if(staffId)staffSelect.value=String(staffId);};
   const showAttendanceMessage=(message,type='error')=>{const box=view.querySelector('#attendanceMessage');box.textContent=message;box.className='purchase-message '+(type==='success'?'success':'error');box.hidden=false;if(type==='success')setTimeout(()=>{if(box.isConnected)box.hidden=true;},2200);};
   const openPhoto=async path=>{if(!path)return;if(/^https?:/i.test(path)){window.open(path,'_blank','noopener,noreferrer');return;}const{data,error}=await supabase.storage.from('attendance-photos').createSignedUrl(path,60);if(error)return showAttendanceMessage(error.message);window.open(data.signedUrl,'_blank','noopener,noreferrer');};
@@ -1702,7 +1701,7 @@ async function renderAttendance(view, supabase, profile,selectedStaffId=null) {
     let attendanceAvatars=new Map();try{attendanceAvatars=await loadStaffAvatars(supabase,[...new Set((data||[]).map(r=>Number(r.staff_id)))]);}catch(error){console.warn(error.message);}
     if(request!==attendanceRequest||!view.querySelector('#attendanceList'))return;
     const rows=(data||[]).map(r=>({...r,session:sessions.get(r.staff_id+':'+r.attendance_date)})),counts={present:rows.filter(r=>['PRESENT','LATE','HALF_DAY','NEEDS_REVIEW'].includes(r.status)).length,late:rows.filter(r=>['LATE','HALF_DAY'].includes(r.status)&&Number(r.late_mins)>0).length,lateMins:rows.reduce((a,r)=>a+Number(r.late_mins||0),0),absent:rows.filter(r=>r.status==='ABSENT').length,leave:rows.filter(r=>r.status==='LEAVE').length,missing:rows.filter(r=>r.status==='NOT_CHECKED_IN').length,half:rows.filter(r=>['HALF_DAY','HALF_DAY_LEAVE'].includes(r.status)).length};
-    view.querySelector('#attendanceStats').innerHTML=`<div class="attendance-stats"><div><strong>${counts.present}</strong><span>Present</span></div><div><strong>${counts.late}</strong><span>Late</span></div>${filter==='month'?`<div><strong>${counts.absent}</strong><span>Absent</span></div><div><strong>${counts.leave}</strong><span>Leave</span></div><div><strong>${counts.half}</strong><span>Half-day</span></div><div><strong>${counts.lateMins}</strong><span>Late min</span></div>`:`<div><strong>${counts.missing}</strong><span>Not in</span></div><div><strong>${counts.absent}</strong><span>Absent</span></div>`}</div>`;
+    view.querySelector('#attendanceStats').innerHTML=`<div class="attendance-stats"><div><strong>${counts.present}</strong><span>Present</span></div><div><strong>${counts.late}</strong><span>Penalty</span></div>${filter==='month'?`<div><strong>${counts.absent}</strong><span>Absent</span></div><div><strong>${counts.leave}</strong><span>Leave</span></div><div><strong>${counts.half}</strong><span>Half-day</span></div><div><strong>${counts.lateMins}</strong><span>Penalty min</span></div>`:`<div><strong>${counts.missing}</strong><span>Not in</span></div><div><strong>${counts.absent}</strong><span>Absent</span></div>`}</div>`;
     const outletName=isOwner?((outlets||[]).find(x=>Number(x.id)===Number(outletId))?.name||'Café'):(profile.outlets?.name||'Café');
     const dayLabel=new Date(todayIST+'T12:00:00').toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short'});
     view.querySelector('#attendanceTodayContext').textContent=outletName+' · '+dayLabel;
@@ -1713,7 +1712,13 @@ async function renderAttendance(view, supabase, profile,selectedStaffId=null) {
     view.querySelector('#attendanceState').textContent=rows.length+(filter==='month'?' calendar rows':' staff');view.querySelector('#attendanceListTitle').textContent=filter==='month'?'View daily attendance':'Attendance';const recordsDisclosure=view.querySelector('#attendanceRecordsDisclosure');if(recordsDisclosure)recordsDisclosure.open=filter!=='month';
     const priority={NEEDS_REVIEW:0,ABSENT:1,NOT_CHECKED_IN:2,LATE:3,HALF_DAY:4,HALF_DAY_LEAVE:5,LEAVE:6,PRESENT:7,WEEKLY_OFF:8,UPCOMING:9};
     const ordered=[...rows].sort((a,b)=>filter==='month'?(a.attendance_date.localeCompare(b.attendance_date)||a.staff_name.localeCompare(b.staff_name)):((priority[a.status]??9)-(priority[b.status]??9)||a.staff_name.localeCompare(b.staff_name)));
-    view.querySelector('#attendanceList').innerHTML=ordered.length?ordered.map(r=>`<article class="attendance-row ${r.status==='NEEDS_REVIEW'?'attention':''}"><div class="attendance-main">${staffAvatar({id:r.staff_id,name:r.staff_name},{...attendanceAvatars.get(Number(r.staff_id)),checked_in:r.session?r.session.state==='on_duty':!!r.punch_time&&!(['ABSENT','LEAVE'].includes(r.status)),business_date:r.attendance_date},'small')}<div><div class="attendance-name">${escapeHtml(r.staff_name)}</div><div class="attendance-meta">${prettyDate(r.attendance_date)} · Shift ${prettyTime(r.shift_start)}</div></div></div><div class="attendance-result"><div class="attendance-time">${r.punch_time?prettyTime(r.punch_time):'—'}</div><span class="attendance-badge ${statusClass(r.status)}">${escapeHtml(statusLabel(r))}</span></div><div class="attendance-actions">${r.photo_url?'<button type="button" class="text-action photo-btn">View photo</button>':''}${isAdmin&&!r.session&&!r.is_future&&r.attendance_date<=todayIST&&(isOwner||(r.punch_time&&Number(r.staff_id)!==Number(userRow?.staff_id)&&r.photo_url&&r.attendance_date>=yesterday))?'<button type="button" class="text-action correct-btn">Correct</button>':''}</div>${r.session?attendanceSessionHtml(r.session,isOwner):''}</article>`).join(''):'<p class="section-help">No staff records for this period.</p>';
+    const now=Date.now();
+    view.querySelector('#attendanceList').innerHTML=ordered.length?ordered.map(r=>attendanceCardHtml(r,{
+      avatarHtml:staffAvatar({id:r.staff_id,name:r.staff_name},{...attendanceAvatars.get(Number(r.staff_id)),checked_in:r.session?r.session.state==='on_duty':!!r.punch_time&&!(['ABSENT','LEAVE'].includes(r.status)),business_date:r.attendance_date},'small'),
+      dateLabel:prettyDate(r.attendance_date),shiftLabel:prettyTime(r.shift_start),punchLabel:r.punch_time?prettyTime(r.punch_time):'—',
+      canCorrect:isAdmin&&!r.session&&!r.is_future&&r.attendance_date<=todayIST&&(isOwner||(r.punch_time&&Number(r.staff_id)!==Number(userRow?.staff_id)&&r.photo_url&&r.attendance_date>=yesterday)),
+      isOwner,now
+    })).join(''):'<p class="section-help">No staff records for this period.</p>';
     bindAvatarImages(view);
     [...view.querySelectorAll('.attendance-row')].forEach((el,i)=>{const r=ordered[i];el.querySelector('.photo-btn')?.addEventListener('click',()=>openPhoto(r.photo_url));el.querySelector('.correct-btn')?.addEventListener('click',()=>correctRow(r));if(r.session)bindAttendanceSession(el,r.session,supabase,openPhoto,refresh);});
     if(!isOwner){const {data,error}=await supabase.rpc('get_photo_checkin_status'),btn=view.querySelector('#checkinBtn'),status=view.querySelector('#staffAttendanceStatus'),hint=view.querySelector('#staffAttendanceHint'),end=view.querySelector('#attendanceEndBtn');

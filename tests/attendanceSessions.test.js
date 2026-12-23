@@ -99,6 +99,15 @@ test('session migration, flexible shortfall, fixed lateness, closing, duplicate 
  await db.exec("delete from salary_records where id='test-payroll'; update attendance set session_close_at=now()-interval '1 second' where id=102");
  assert.equal((await query("select public.get_photo_checkin_status() v"))[0].v.state,'completed');
  await assert.rejects(query("select public.record_staff_photo_checkin($1,$2,'regular')",[staff,photo]),/Shift already completed/);
+ // Build 158 adds display-only policy metadata without changing underlying attendance or payroll.
+ const before=(await query("select to_jsonb(a) v from attendance a where id=102"))[0].v;
+ await db.exec(await load('../supabase/migrations/20261223080000_attendance_card_presentation_b158.sql'));
+ assert.equal((await query("select public.get_app_release() v"))[0].v.schema_build,158);
+ const presented=(await query("select public.get_attendance_sessions(1,10,current_date+1,current_date+1) v"))[0].v[0];
+ assert.equal(presented.compensate_duty,false);assert.equal(presented.grace_minutes,15);assert.equal(presented.resumable_checkout,false);
+ assert.deepEqual((await query("select to_jsonb(a) v from attendance a where id=102"))[0].v,before);
+ await assert.rejects(query("select public.get_attendance_sessions(6,10,current_date+1,current_date+1)"),/Attendance access denied/);
+
 
  }finally{await db.close();}
 });
