@@ -1012,3 +1012,12 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(var(--accent-rgb,
 /* The projected shortfall is distinct from the live duty-state badge. */
 .attendance-projection{margin-top:4px}
 .attendance-projection[hidden]{display:none!important}
+
+/* Admin editing is a single collapsed timeline, preserving the compact card. */
+.duty-correction-panel{border-top:1px solid var(--border,#ddd);padding-top:8px}
+.duty-correction-panel .session-correction{display:grid;gap:10px;padding-top:10px}
+.duty-edit-session{min-width:0;margin:0;padding:8px;border:1px solid var(--border,#ddd);border-radius:9px;display:grid;gap:8px}
+.duty-edit-session legend{font-size:12px;color:var(--muted);padding:0 4px}
+.duty-edit-session label[hidden]{display:none!important}
+.duty-session-content .duty-half-check{display:flex;align-items:center;gap:8px}
+.duty-session-content .duty-half-check input{width:auto}
