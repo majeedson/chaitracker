@@ -96,3 +96,38 @@ test('flexible late warning is separate from duty state and appears as soon as c
  assert.equal(breakCard.querySelector('[data-duty-late]').textContent,'Late · 16 min est.');
  assert.equal(breakCard.querySelector('.attendance-badge').textContent,'On break');
 });
+
+test('admin correction is directly available for active, break and completed duty; non-admin cannot edit',async()=>{
+ const first={id:9,checked_in_at:'2026-12-23T11:00:43.123456+05:30',photo_path:'first.jpg'};
+ const records=[
+  {...base,id:9,shift_start:'11:00:00',correction_version:'version9',sessions:[first]},
+  {...base,id:10,state:'break',shift_start:'11:00:00',sessions:[{...first,checked_out_at:'2026-12-23T12:00:00+05:30'}]},
+  {...base,id:11,state:'completed',completed_at:'2026-12-23T12:00:00+05:30',half_day:true,manual_half_day:false,shift_start:'11:00:00',sessions:[{...first,checked_out_at:'2026-12-23T12:00:00+05:30'}]}
+ ];
+ for(const r of records){
+  const d=new JSDOM(attendanceCardHtml(row(r),{now,isOwner:true,shiftLabel:'11:00'})).window.document;
+  const c=d.querySelector('.attendance-row'),calls=[];
+  bindAttendanceSession(c,r,{rpc:async(name,params)=>{calls.push({name,params});return {error:null};}},()=>{},async()=>{});
+  c.querySelector('.session-correct-btn').click();
+  assert.equal(c.querySelector('.duty-session-details').hidden,false);
+  assert.equal(c.querySelector('.duty-correction-panel').open,true);
+  const f=c.querySelector('.session-correction');
+  assert.equal(f.elements.state.value,r.state);assert.equal(f.elements.half.checked,false);
+  if(r.state==='on_duty'){
+   assert.equal(f.elements.end_0.disabled,true);
+   f.elements.reason.value='Correct mistake';
+   await f.onsubmit({preventDefault(){}});
+   assert.equal(calls[0].name,'correct_attendance_timeline');
+   assert.equal(calls[0].params.p_expected_version,'version9');
+   assert.equal(calls[0].params.p_sessions[0].checked_in_at,first.checked_in_at);
+   assert.equal(calls[0].params.p_sessions[0].checked_out_at,null);
+  }else{
+   f.elements.state.value='on_duty';f.elements.state.onchange();assert.equal(f.elements.end_0.disabled,true);
+  }
+  const staffDoc=new JSDOM(attendanceCardHtml(row(r),{now,isOwner:false})).window.document;
+  assert.equal(staffDoc.querySelector('.session-correct-btn'),null);assert.equal(staffDoc.querySelector('.session-correction'),null);
+ }
+ const locked=new JSDOM(attendanceCardHtml(row({...records[2],correction_lock:'Payroll finalized or paid'}),{now,isOwner:true})).window.document;
+ assert.match(locked.querySelector('.duty-correction-locked').textContent,/Payroll finalized or paid/);
+ assert.equal(locked.querySelector('.session-correction'),null);
+});

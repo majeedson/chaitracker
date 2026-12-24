@@ -109,5 +109,64 @@ test('session migration, flexible shortfall, fixed lateness, closing, duplicate 
  await assert.rejects(query("select public.get_attendance_sessions(6,10,current_date+1,current_date+1)"),/Attendance access denied/);
 
 
+ // Build 161: a scoped admin can correct any tracked state without losing the original selfie.
+ await db.exec(await load('../supabase/migrations/20261224140000_admin_attendance_corrections_b161.sql'));
+ await db.exec(`create or replace function public.get_effective_business_day(integer,timestamptz) returns date language sql stable as $$select (($2 at time zone 'Asia/Kolkata')-interval '4 hours')::date$$;
+ insert into staff(id,name,outlet_id,active,basic_salary) values(11,'Correction Employee',6,true,30000);
+ insert into attendance(id,attendance_date,outlet_id,staff_id,shift_start,punch_time,late_mins,half_day,status,photo_url,photo_checkin_at,session_close_at,required_duty_minutes,compensate_duty,duty_type,arrival_late_mins)
+ values(103,public.get_effective_business_day(6,now()),6,11,'10:00','10:00',0,false,'Present','11/first.jpg',now()-interval '10 minutes',now()+interval '2 hours',600,true,'regular',0);
+ insert into private.attendance_sessions(attendance_id,checked_in_at,photo_path) values(103,now()-interval '10 minutes','11/first.jpg');`);
+ await actor(admin);
+ const day=(await query("select attendance_date::text d from attendance where id=103"))[0].d;
+ const read=async()=> (await query("select public.get_attendance_sessions(6,11,$1,$1) v",[day]))[0].v[0];
+ const correction=async(record,state,sessions=record.sessions,half=false,shift='11:00')=>query("select public.correct_attendance_timeline(103,$1,$2,$3,$4,'Verified staff correction',$5)",[JSON.stringify(sessions),state,shift,half,record.correction_version]);
+ let live=await read();assert.equal(live.state,'on_duty');assert.ok(live.correction_version);
+ let session=live.sessions[0];const exactPhoto=(await query("select photo_checkin_at::text t from attendance where id=103"))[0].t;
+ const moved=new Date(Date.parse(session.checked_in_at)-60000).toISOString();
+ // Start may be corrected while still on duty; roster and actual arrival are separate.
+ await correction(live,'on_duty',[{...session,checked_in_at:moved}]);
+ let edited=await read();assert.equal(edited.state,'on_duty');assert.equal(edited.shift_start,'11:00:00');
+ assert.equal(Date.parse(edited.sessions[0].checked_in_at),Date.parse(moved));
+ assert.equal(edited.sessions[0].photo_path,'11/first.jpg');
+ assert.equal((await query("select photo_checkin_at::text t from attendance where id=103"))[0].t,exactPhoto);
+ await assert.rejects(correction(live,'on_duty'),/Attendance changed/);
+ const out=new Date(Date.parse(edited.sessions[0].checked_in_at)+120000).toISOString();
+ await correction(edited,'break',[{...edited.sessions[0],checked_out_at:out}]);
+ edited=await read();assert.equal(edited.state,'break');assert.equal(edited.sessions[0].checkout_type,'break');
+ // Mistaken break can be undone without a fabricated selfie or second session.
+ await correction(edited,'on_duty',[{...edited.sessions[0],checked_out_at:null}]);
+ edited=await read();assert.equal(edited.state,'on_duty');assert.equal(edited.sessions.length,1);
+ await correction(edited,'completed',[{...edited.sessions[0],checked_out_at:out}]);
+ edited=await read();assert.equal(edited.state,'completed');assert.equal(edited.worked_minutes,2);assert.equal(edited.half_day,true);
+ // Mistaken final checkout can be reversed; any provisional penalty is removed.
+ await correction(edited,'on_duty',[{...edited.sessions[0],checked_out_at:null}]);
+ edited=await read();assert.equal(edited.state,'on_duty');assert.equal(edited.half_day,false);assert.equal(edited.penalty_minutes,0);
+ await assert.rejects(correction(edited,'completed',[{...edited.sessions[0],checked_out_at:new Date(Date.parse(edited.sessions[0].checked_in_at)-1000).toISOString()}]),/Session times/);
+ await assert.rejects(correction(edited,'on_duty',[]),/Each existing selfie/);
+ await actor(staff);await assert.rejects(correction(edited,'on_duty'),/Admin access required/);
+ await actor(admin);await assert.rejects(query("select public.correct_attendance_timeline(102,'[]','completed','11:00',false,'Wrong cafe','x')"),/Café access denied/);
+ await db.exec("insert into salary_records(id,staff_id,period_start,period_end,payroll_status) select 'locked-correction',11,attendance_date,attendance_date,'FINALIZED' from attendance where id=103");
+ edited=await read();assert.equal(edited.correction_lock,'Payroll finalized or paid');await assert.rejects(correction(edited,'on_duty'),/attendance is locked/);
+ await db.exec("delete from salary_records where id='locked-correction'");
+ edited=await read();await correction(edited,'completed',[{...edited.sessions[0],checked_out_at:out}]);
+ await db.exec(`insert into private.attendance_overtime(attendance_id,approved_minutes,hourly_rate,amount,mode,paid_by) values(103,1,60,1,'Cash','${owner}')`);
+ edited=await read();assert.equal(edited.correction_lock,'Overtime already paid');await assert.rejects(correction(edited,'completed'),/attendance is locked/);
+ assert.equal((await query("select count(*)::int n from audit_events where entity_id='103' and event_type='CORRECT'"))[0].n,6);
+ assert.equal((await query("select count(*)::int n from private.attendance_sessions where attendance_id=103 and photo_path='11/first.jpg'"))[0].n,1);
+ // A completed historical split shift supports atomic correction, but cannot be reopened.
+ const past=(await query("select public.get_attendance_sessions(6,10,'2026-12-21','2026-12-21') v"))[0].v[0];
+ assert.equal(past.sessions.length,2);
+ const correctPast=(timeline,state='completed')=>query("select public.correct_attendance_timeline(100,$1,$2,'10:00',false,'Verify split shift',$3)",[JSON.stringify(timeline),state,past.correction_version]);
+ await assert.rejects(correctPast(past.sessions,'on_duty'),/day has closed/);
+ const overlap=past.sessions.map((s,i)=>i===0?{...s,checked_out_at:'2026-12-21T14:00:00Z'}:s);
+ await assert.rejects(correctPast(overlap),/Session times/);
+ const valid=past.sessions.map((s,i)=>i===0?{...s,checked_out_at:'2026-12-21T10:30:00Z'}:s);
+ await correctPast(valid);
+ const correctedPast=(await query("select public.get_attendance_sessions(6,10,'2026-12-21','2026-12-21') v"))[0].v[0];
+ assert.equal(correctedPast.worked_minutes,600);assert.equal(correctedPast.break_minutes,180);
+ assert.deepEqual(correctedPast.sessions.map(s=>s.photo_path),past.sessions.map(s=>s.photo_path));
+
+
+
  }finally{await db.close();}
 });
