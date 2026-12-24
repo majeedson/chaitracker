@@ -35,7 +35,9 @@ try{
  if(cards[5].querySelector('[data-duty-late]').hidden||!cards[5].querySelector('[data-duty-late]').textContent.includes('22 min'))throw Error('Projected late badge missing');
  if(!cards[0].querySelector('.duty-session-details').hidden)throw Error('Details should be initially hidden');
  cards[0].querySelector('.duty-details-toggle').click();check('on-duty');
- cards[1].querySelector('.duty-details-toggle').click();cards[1].querySelector('.session-correction').closest('details').open=true;check('correction');
+ cards[1].querySelector('.session-correct-btn').click();check('correction');
+ cards[0].querySelector('.session-correct-btn').click();check('active-correction');
+ cards[2].querySelector('.session-correct-btn').click();check('break-correction');
  cards[3].querySelector('.duty-details-toggle').click();check('overtime');
  if(!cards[3].querySelector('.attendance-ot-form'))throw Error('Missing OT calculator');
  cards.forEach(c=>{const t=c.querySelector('.duty-details-toggle');if(t?.getAttribute('aria-expanded')==='true')t.click();});
@@ -76,7 +78,7 @@ try{
    await new Promise(r=>setTimeout(r,50));
    const result=await cdp('Runtime.evaluate',{expression:"document.querySelector('#result')?.textContent||''",returnByValue:true},sessionId);raw=result.result?.value||'';
   }
-  assert.ok(raw,'Browser fixture completed');const result=JSON.parse(raw);assert.ok(!result.error,result.error);assert.equal(result.states.length,5);
+  assert.ok(raw,'Browser fixture completed');const result=JSON.parse(raw);assert.ok(!result.error,result.error);assert.equal(result.states.length,7);
   for(const state of result.states){assert.equal(state.width,width);assert.ok(state.scrollWidth<=state.width+1,JSON.stringify(state));assert.deepEqual(state.overflow,[],JSON.stringify(state));}
   if(width===390&&process.env.ATTENDANCE_SCREENSHOT){
    const shot=await cdp('Page.captureScreenshot',{format:'png'},sessionId);
