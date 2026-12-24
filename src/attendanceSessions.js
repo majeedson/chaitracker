@@ -81,8 +81,22 @@ export function attendanceCardHtml(row,{avatarHtml='',dateLabel='',shiftLabel=''
  <div class="attendance-main">${avatarHtml}<div><div class="attendance-name">${esc(row.staff_name)}</div><div class="attendance-meta">${esc(dateLabel)} · ${p.flexible?'Duty start '+esc(dutyStart):'Shift '+esc(shiftLabel)}</div></div></div>
  <div class="attendance-result">${p.flexible?'':`<div class="attendance-time">${esc(punchLabel)}</div>`}<span class="attendance-badge ${p.tone}">${esc(p.label)}</span>${p.plan?`<div class="attendance-projection" data-duty-late ${p.plan.warning?'':'hidden'}><span class="attendance-badge warn">${esc(p.plan.lateBadge)}</span></div>`:''}</div>
  <div class="attendance-card-footer"><div class="attendance-card-context">${p.arrival?`<span>${esc(p.arrival)}</span>`:''}${r?.duty_type==='catering'?'<span>Catering duty</span>':''}${r?.completed_at?`<span>Worked ${duration(p.totals.worked)}</span>`:''}${p.outcome?`<span class="attendance-outcome ${p.outcomeTone}">${esc(p.outcome)}${p.provisional?' · Provisional':''}</span>`:''}</div>
- <div class="attendance-actions">${row.photo_url?'<button type="button" class="text-action photo-btn">View photo</button>':''}${canCorrect?'<button type="button" class="text-action correct-btn">Correct</button>':''}${r?`<button type="button" class="text-action duty-details-toggle" aria-expanded="false" aria-controls="${esc(panelId)}">Details <span aria-hidden="true">⌄</span></button>`:''}</div></div>
+ <div class="attendance-actions">${row.photo_url?'<button type="button" class="text-action photo-btn">View photo</button>':''}${r&&isOwner?'<button type="button" class="text-action session-correct-btn">Correct</button>':canCorrect?'<button type="button" class="text-action correct-btn">Correct</button>':''}${r?`<button type="button" class="text-action duty-details-toggle" aria-expanded="false" aria-controls="${esc(panelId)}">Details <span aria-hidden="true">⌄</span></button>`:''}</div></div>
  ${r?attendanceSessionHtml(r,isOwner,{now,panelId,calendarPenalty:row.late_mins,provisional:p.provisional,scheduledShift:shiftLabel}):''}</article>`;
+}
+function attendanceCorrectionForm(r,scheduledShift,now){
+ const locked=r.correction_lock|| (r.overtime?'Overtime already paid':'');
+ if(locked)return `<div class="duty-correction-locked notice">Attendance locked · ${esc(locked)}</div>`;
+ if(!(r.sessions||[]).length)return '<p class="notice">No session timeline available.</p>';
+ const state=r.completed_at?'completed':r.state==='break'?'break':'on_duty',closed=now>=timestamp(r.close_at);
+ return `<details class="duty-correction-panel"><summary>Correct attendance</summary><form class="session-correction">
+ <label>Duty state<select name="state"><option value="on_duty" ${state==='on_duty'?'selected':''} ${closed?'disabled':''}>On duty</option><option value="break" ${state==='break'?'selected':''} ${closed?'disabled':''}>On break</option><option value="completed" ${state==='completed'?'selected':''}>Checked out</option></select></label>
+ <label>Roster shift<input name="shift" type="time" value="${esc(String(r.shift_start||scheduledShift||'').slice(0,5))}" required></label>
+ ${r.sessions.map((s,i)=>`<fieldset class="duty-edit-session"><legend>Session ${i+1}</legend><label>Check-in<input name="start_${i}" type="datetime-local" value="${localTime(s.checked_in_at)}" required></label><label data-edit-end="${i}" ${i===r.sessions.length-1&&state==='on_duty'?'hidden':''}>Checkout<input name="end_${i}" type="datetime-local" value="${localTime(s.checked_out_at)}" ${i===r.sessions.length-1&&state==='on_duty'?'disabled':'required'}></label></fieldset>`).join('')}
+ <label class="duty-half-check"><input name="half" type="checkbox" ${r.manual_half_day?'checked':''}> Manual half-day</label>
+ <label>Reason<input name="reason" required minlength="3" placeholder="Reason for correction"></label>
+ <button type="submit" class="secondary">Save correction</button><p role="status"></p>
+ </form></details>`;
 }
 export function attendanceSessionHtml(r,isOwner,{now=Date.now(),panelId='attendance-session-'+String(r.id),calendarPenalty=r.penalty_minutes,provisional=false,scheduledShift=''}={}){
  const paid=r.overtime,eligible=Number(r.eligible_minutes||0);
@@ -94,7 +108,8 @@ export function attendanceSessionHtml(r,isOwner,{now=Date.now(),panelId='attenda
  <div class="duty-progress" role="progressbar" aria-label="Duty completed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${totals.required?Math.min(100,Math.floor(totals.worked*100/totals.required)):0}"><span style="width:${totals.required?Math.min(100,totals.worked*100/totals.required):0}%"></span></div>
  <div class="duty-penalty-summary">${complete?`<span>${provisional?'Provisional penalty':'Penalty'}: <strong>${duration(penalty)}</strong></span>`:r.compensate_duty===false?`<span>Arrival penalty: <strong>${duration(penalty)}</strong></span>`:'<span>Final penalty calculated at checkout.</span>'}</div>
 
- ${(r.sessions||[]).map((s,i)=>`<div class="duty-session-line"><span>${attendanceClock(s.checked_in_at)} → ${s.checked_out_at?attendanceClock(s.checked_out_at):'On duty'}${s.checkout_type==='auto'?' · auto':s.checkout_type==='break'?' · break':s.checkout_type==='end'?' · checkout':''}</span><button type="button" class="text-action" data-session-photo="${i}">Selfie</button></div>${isOwner&&r.completed_at&&!paid?`<details><summary>Correct session</summary><form class="session-correction" data-session="${i}"><label>Check-in<input name="start" type="datetime-local" value="${localTime(s.checked_in_at)}" required></label><label>Checkout<input name="end" type="datetime-local" value="${localTime(s.checked_out_at)}" required></label><label><input name="half" type="checkbox" ${r.half_day?'checked':''}> Half day</label><label>Reason<input name="reason" required minlength="3"></label><button type="submit" class="secondary">Save correction</button><p role="status"></p></form></details>`:''}`).join('')}
+ ${(r.sessions||[]).map((s,i)=>`<div class="duty-session-line"><span>${attendanceClock(s.checked_in_at)} → ${s.checked_out_at?attendanceClock(s.checked_out_at):'On duty'}${s.checkout_type==='auto'?' · auto':s.checkout_type==='break'?' · break':s.checkout_type==='end'?' · checkout':''}</span><button type="button" class="text-action" data-session-photo="${i}">Selfie</button></div>`).join('')}
+ ${isOwner?attendanceCorrectionForm(r,scheduledShift,now):''}
  ${paid?`<p class="notice">OT paid: ₹${Number(paid.amount).toFixed(2)} · ${duration(paid.approved_minutes)} · ${esc(paid.mode)}</p>`:isOwner&&r.completed_at?`<form class="attendance-ot-form"><h4>Overtime calculator</h4><p>Eligible: ${duration(eligible)}</p>${eligible>0?`<div class="form-grid"><label>Approved minutes<input name="minutes" type="number" min="1" max="${eligible}" step="1" value="${eligible}" required></label><label>Hourly rate ₹<input name="rate" type="number" min="0.01" max="100000" step="0.01" placeholder="Enter rate" required></label><label>Payment method<select name="mode"><option>Cash</option><option>UPI</option></select></label></div><strong data-ot-total>₹0.00</strong><button type="submit" class="primary">Record OT paid</button><p role="status"></p>`:'<p class="section-help">No eligible overtime.</p>'}</form>`:''}</div></div>`;
 }
 // Update the estimate from the loaded timeline without changing stored attendance.
@@ -116,11 +131,27 @@ export function bindAttendanceSession(el,r,supabase,openPhoto,refresh){
   }
  };
  el.querySelectorAll('[data-session-photo]').forEach(b=>b.onclick=()=>openPhoto(r.sessions[Number(b.dataset.sessionPhoto)].photo_path));
- el.querySelectorAll('.session-correction').forEach(f=>f.onsubmit=async e=>{
- e.preventDefault();const session=r.sessions[Number(f.dataset.session)],b=f.querySelector('button'),msg=f.querySelector('[role=status]');b.disabled=true;
- const {error}=await supabase.rpc('correct_duty_session',{p_attendance_id:r.id,p_session_id:session.id,p_in:f.elements.start.value+':00+05:30',p_out:f.elements.end.value+':00+05:30',p_half:f.elements.half.checked,p_reason:f.elements.reason.value});
- if(error){msg.textContent=error.message;b.disabled=false;return;}await refresh();
- });
+ const edit=el.querySelector('.session-correct-btn'),editPanel=el.querySelector('.duty-correction-panel'),editForm=el.querySelector('.session-correction');
+ if(edit)edit.onclick=()=>{if(panel?.hidden)toggle?.click();if(editPanel){editPanel.open=true;editPanel.scrollIntoView?.({block:'nearest',behavior:'smooth'});}};
+ if(editForm){
+  const last=r.sessions.length-1,lastField=editForm.elements['end_'+last],lastLabel=editForm.querySelector('[data-edit-end="'+last+'"]');
+  const syncState=()=>{
+   const onDuty=editForm.elements.state.value==='on_duty';
+   lastField.disabled=onDuty;lastField.required=!onDuty;lastLabel.hidden=onDuty;
+   if(!onDuty&&!lastField.value)lastField.value=localTime(new Date(Math.min(Date.now(),timestamp(r.close_at)||Date.now())).toISOString());
+  };
+  editForm.elements.state.onchange=syncState;syncState();
+  const editedTime=(field,original)=>field.value===localTime(original)?original:field.value?field.value+':00+05:30':null;
+  editForm.onsubmit=async e=>{
+   e.preventDefault();if(!editForm.reportValidity())return;
+   const b=editForm.querySelector('button'),msg=editForm.querySelector('[role=status]'),state=editForm.elements.state.value;b.disabled=true;msg.textContent='Saving…';
+   const sessions=r.sessions.map((session,i)=>({id:session.id,checked_in_at:editedTime(editForm.elements['start_'+i],session.checked_in_at),checked_out_at:i===last&&state==='on_duty'?null:editedTime(editForm.elements['end_'+i],session.checked_out_at)}));
+   try{
+    const {error}=await supabase.rpc('correct_attendance_timeline',{p_attendance_id:r.id,p_sessions:sessions,p_state:state,p_shift_start:editForm.elements.shift.value===String(r.shift_start||'').slice(0,5)?r.shift_start:editForm.elements.shift.value+':00',p_half:editForm.elements.half.checked,p_reason:editForm.elements.reason.value,p_expected_version:r.correction_version});
+    if(error)throw error;await refresh();
+   }catch(error){msg.textContent=error.message||'Could not save correction. Refresh and try again.';b.disabled=false;}
+  };
+ }
  const form=el.querySelector('.attendance-ot-form');if(!form?.elements.minutes)return;
  const recalc=()=>{form.querySelector('[data-ot-total]').textContent='₹'+(Number(form.elements.minutes.value)*Number(form.elements.rate.value)/60).toFixed(2);};
  form.oninput=recalc;recalc();
